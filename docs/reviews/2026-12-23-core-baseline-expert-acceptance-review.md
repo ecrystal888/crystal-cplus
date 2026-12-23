@@ -1,0 +1,65 @@
+# Crystal C++ IDE 核心基线专家验收报告
+
+- 审查基线：`cd6c375`
+- 验收收口提交：`87314b1`
+- 团队方向：系统架构、质量/安全/可靠性、产品与研发治理
+- 验收范围：0.3.1 核心工作台、工具链、构建系统、应用层和发布治理
+
+## 最终裁决
+
+**核心基线通过验收，可冻结为 G4A 之后的开发基线。G4B Qt 工作台与 GDB/MI 暂不批准开工，等待许可证与 Qt 授权方案由仓库所有者冻结。**
+
+三位专家在初始审查中均给出“有条件通过”。验收收口提交 `87314b1` 已关闭 watcher P1 竞态与溢出、全局编译并发预算、索引写失败降级、相对受信任路径、架构守卫覆盖和治理文档冲突。
+
+## 专家问题关闭情况
+
+| 方向 | 问题 | 结论 |
+|---|---|---|
+| 架构/质量 P1 | watcher 启动未确认首次读请求 armed，changed 不能刷新待处理通知，零字节溢出被忽略 | **已关闭**：`DirectoryChangeWatcher` 增加 ready 握手、check/checked 同步屏障、零字节完成失败和 armed 回归 |
+| 架构/质量 P2 | 多项目任务可各自创建 64 worker，跨任务过度订阅 | **已关闭**：单任务硬上限 16，进程级编译信号量限制为 min(hardware_concurrency, 16) |
+| 质量 P2 | path-index 超限/写失败会阻断构建 | **已关闭**：索引写失败降级为本次全量扫描，不阻断构建 |
+| 质量 P2 | 手写注册表可含相对 trusted include | **已关闭**：加载和 add/update 均拒绝相对受信任路径 |
+| 架构 P2 | 架构守卫未覆盖全部新增 project 实现 | **已关闭**：project_build_plan/task、compile、dependencies、path_index、progress 均纳入 GCC/process 禁止检查 |
+| 产品 P1 | PRD G4 合同仍指向旧任务类型 | **已关闭**：改为 WorkbenchSession/TaskScheduler/RunTask/ProjectBuildTask/TaskEvent/application ports |
+| 产品 P1 | PRD 与追踪矩阵状态口径不一致 | **已关闭**：统一定义 verified-windows/local/stage，CR-REL-001 为 verified-local |
+| 产品 P2 | README、development、R3 验证与验收报告陈旧 | **已关闭**：当前能力、watcher、path-index、并行、信任根和 Status 合同均已同步 |
+| 产品 P2 | components.lock 检查时间陈旧 | **已关闭**：刷新 checkedAt，并记录检查基线 `cd6c375` |
+
+## 非阻断待演进项
+
+- `ToolchainRegistry` 的 Status 兼容重载仍通过英文消息映射错误码，后续应把核心实现改为原生 Status，文本仅用于展示。
+- TaskScheduler 对历史任务和进度记录尚无上限，长期 GUI 会话前应增加保留策略或显式 prune。
+- GUI 专用 application contracts 尚未独立，G4B 编码前应避免 Qt 直接暴露具体 project/compiler/toolchain 实现类型。
+- path-index 依赖目录时间戳，后续可用 USN/文件系统事件代次降低时间戳精度和快速重命名边界。
+- `process.cpp`、`project_build.cpp`、`toolchain_registry.cpp` 等文件仍可继续拆分。
+
+## 需求验收
+
+| 需求 | 状态 | 证据摘要 |
+|---|---|---|
+| CR-PLAT-001 | verified | Win32 进程、句柄白名单、Job Object、watcher、ProcessResult error_code |
+| CR-TASK-001 | verified | 固定池、Run/ProjectBuild、取消、富进度、终态事件/快照 |
+| CR-TOOL-001 | verified | Status 重载、跨进程锁、有界 JSON、trusted include、增量跟踪 |
+| CR-BUILD-001 | verified | C/C++、Unicode、SourceMap、四类产物、稳定构建/执行错误 |
+| CR-MAP-001 | verified-windows | 中文路径、诊断、`__FILE__`、Debug 路径；G4B 需 GDB 栈帧复核 |
+| CR-PROJ-001/002/003 | verified | 模型/模板、依赖捕获、路径索引、并行进度、SDK 信任、锁与 containment |
+| CR-REL-001 | verified-local | 本地两次 Release 哈希一致；无远端 Actions 首次运行 |
+| CR-ARCH-001 | verified-stage | CMake 分层与 architecture CTest；GUI contracts 待 G4A |
+| CR-IDE-001 / CR-DBG-001 | planned | G4B 许可证阻断 |
+| CR-EDU-001 / CR-ECO-001 | planned | G5 |
+| CR-REL-002 | blocked | 无顶层 LICENSE、ADR-0005 Proposed、无 SBOM/签名/远端 CI |
+
+## 最终验证证据
+
+- Debug CTest：9/9
+- Release CTest：9/9
+- Release 连续两次清洁构建 SHA-256：`F247106AC9FEBF5DC3A19A231F7566CB24F7229755E435936566784858BAF1B3`
+- 组件检查：GCC/GDB/Make/CMake/Ninja/Git for Windows/GitHub MCP/GitHub CLI/nlohmann-json 均为 `current`
+- 工作区：干净
+
+## 下一步退出条件
+
+1. 完成许可证与 Qt 6.12.1 授权方案 ADR 决策并冻结。
+2. 在 G4B 前冻结 GUI contracts、任务历史保留策略和 GDB 栈帧 SourceMap 验收脚本。
+3. 将 ToolchainRegistry 核心操作迁为原生 Status，消除错误文本反推。
+4. 确认版本策略：继续 0.3.1 开发基线，或为验收提交创建新的语义化标签与发布记录。
