@@ -14,3 +14,5 @@
 这是一条核心切片，不是桌面 GUI 的完成品。编辑器、项目模型、调试会话、问题集和发布包装将在后续 M1 切片接入同一核心服务。
 
 开发命令见 [开发说明](docs/development.md)，首个边界决策见 [ADR-0001](docs/adr/0001-workbench-core-slice.md)，本次实际验证记录见 [核心切片验证](docs/verification/2026-12-23-core-slice.md)。
+
+专家团队验收与演进路线见 [专家团队审查报告](docs/reviews/2026-12-23-expert-acceptance-review.md)。
