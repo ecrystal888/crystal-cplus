@@ -116,3 +116,5 @@ R3 固定池补充：TaskScheduler 已改为固定 worker pool，AsyncOperation 
 R3 事件补充：项目构建已发出准备、目标、单元编译/缓存、链接、状态保存和目标完成事件，Scheduler 注入 TaskId 并通过 drain_events 提供。固定 worker pool 与事件回归通过，Release 新哈希 `A7035E991E830105AAF61067AA59045E248AEDFEDB8C7EE0D6597849B34EF0D2` 可复现。
 
 R2 项目拆补充：project.cpp 已拆为 project_json、project_model、project_templates、project_build，最大文件从 1004 行降至 676 行。固定 worker pool、细粒度事件和 CLI Session 调度保持通过；Release 哈希 `641DCA094DB0D53C063A14879F3A471280E2360C2C5E1AF72C96C1C686653197` 可复现。
+
+R3 状态拆补充：构建状态签名与持久化已从 project_build 抽至 project_state，project_build 从 676 行降至 498 行，project_state 为 193 行；增量缓存、头文件变换、超大状态恢复和构建锁回归保持通过。Debug/Release 9/9，Release 两次清洁构建 SHA-256 均为 `DDCFC41294A96B662DDBA4697672FE56FAAFDC63BCDAA1DB8DCB3AD22195BE93`。

@@ -4,7 +4,7 @@
 #include "async_operation.hpp"
 #include "path_codec.hpp"
 #include "platform_adapter.hpp"
-#include "project_json.hpp"
+#include "project_state.hpp"
 
 #include <algorithm>
 #include <array>
@@ -18,20 +18,17 @@
 namespace crystal::ide {
 
 namespace {
-using detail::Json;
+using detail::FileContentSignature;
+using detail::HeaderSignature;
+using detail::TargetBuildState;
+using detail::UnitState;
+using detail::file_content_signature;
 using detail::is_ascii;
-using detail::json_depth_limit;
+using detail::load_target_state;
+using detail::save_target_state;
+using detail::scan_project_headers;
+using detail::source_timestamp;
 using detail::path_utf8;
-using detail::read_json_file;
-using detail::state_file_limit;
-using detail::write_json_atomic;
-
-std::string lowercase(std::string value) {
-    std::transform(value.begin(), value.end(), value.begin(), [](unsigned char character) {
-        return static_cast<char>(std::tolower(character));
-    });
-    return value;
-}
 
 class ProjectBuildLock final {
 public:
@@ -46,133 +43,6 @@ public:
 
 private:
     platform::FileLock lock_;
-};
-
-long long source_timestamp(const std::filesystem::path& path, std::string& error) {
-    std::error_code filesystem_error;
-    const auto timestamp = std::filesystem::last_write_time(path, filesystem_error);
-    if (filesystem_error) {
-        error = "cannot read source timestamp: " + filesystem_error.message();
-        return 0;
-    }
-    return static_cast<long long>(timestamp.time_since_epoch().count());
-}
-
-struct HeaderSignature {
-    long long newest{0};
-    std::size_t count{0};
-    std::uint64_t content_hash{1469598103934665603ULL};
-};
-
-struct FileContentSignature {
-    std::uintmax_t size{0};
-    std::uint64_t hash{1469598103934665603ULL};
-};
-
-void hash_byte(std::uint64_t& hash, unsigned char byte) {
-    hash ^= byte;
-    hash *= 1099511628211ULL;
-}
-
-bool append_file_hash(
-    const std::filesystem::path& path,
-    std::uint64_t& hash,
-    std::uintmax_t& size,
-    std::string& error) {
-    std::ifstream input(path, std::ios::binary);
-    if (!input) {
-        error = "cannot open dependency file: " + path_utf8(path);
-        return false;
-    }
-    std::array<char, 16U * 1024U> buffer{};
-    while (input) {
-        input.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
-        const std::streamsize count = input.gcount();
-        if (count <= 0) {
-            break;
-        }
-        size += static_cast<std::uintmax_t>(count);
-        for (std::streamsize index = 0; index < count; ++index) {
-            hash_byte(
-                hash,
-                static_cast<unsigned char>(buffer[static_cast<std::size_t>(index)]));
-        }
-    }
-    if (!input.eof()) {
-        error = "cannot read dependency file: " + path_utf8(path);
-        return false;
-    }
-    return true;
-}
-
-bool file_content_signature(
-    const std::filesystem::path& path,
-    FileContentSignature& signature,
-    std::string& error) {
-    signature = {};
-    return append_file_hash(path, signature.hash, signature.size, error);
-}
-
-bool scan_headers(
-    const std::filesystem::path& root,
-    HeaderSignature& signature,
-    std::string& error) {
-    std::vector<std::filesystem::path> headers;
-    std::error_code filesystem_error;
-    std::filesystem::recursive_directory_iterator iterator(
-        root,
-        std::filesystem::directory_options::skip_permission_denied,
-        filesystem_error);
-    const std::filesystem::recursive_directory_iterator end;
-    while (!filesystem_error && iterator != end) {
-        if (iterator->is_directory(filesystem_error)) {
-            const std::string directory_name = iterator->path().filename().string();
-            if (directory_name == ".crystal-build" || directory_name == ".git"
-                || directory_name == "build" || directory_name == "out") {
-                iterator.disable_recursion_pending();
-            }
-        } else if (iterator->is_regular_file(filesystem_error)) {
-            const std::string extension = lowercase(iterator->path().extension().string());
-            if (extension == ".h" || extension == ".hpp" || extension == ".hh"
-                || extension == ".hxx") {
-                headers.push_back(iterator->path());
-            }
-        }
-        iterator.increment(filesystem_error);
-    }
-    if (filesystem_error) {
-        error = "cannot scan project headers: " + filesystem_error.message();
-        return false;
-    }
-    std::sort(headers.begin(), headers.end(), [&root](const auto& left, const auto& right) {
-        return path_utf8(left.lexically_relative(root))
-             < path_utf8(right.lexically_relative(root));
-    });
-    for (const auto& header : headers) {
-        std::string timestamp_error;
-        const long long timestamp = source_timestamp(header, timestamp_error);
-        if (!timestamp_error.empty()) {
-            error = timestamp_error;
-            return false;
-        }
-        signature.newest = std::max(signature.newest, timestamp);
-        ++signature.count;
-        for (const char character : path_utf8(header.lexically_relative(root))) {
-            hash_byte(signature.content_hash, static_cast<unsigned char>(character));
-        }
-        hash_byte(signature.content_hash, 0);
-        std::uintmax_t header_size = 0;
-        if (!append_file_hash(header, signature.content_hash, header_size, error)) {
-            return false;
-        }
-    }
-    return true;
-}
-
-struct UnitState {
-    long long timestamp{0};
-    std::uint64_t size{0};
-    std::uint64_t content_hash{0};
 };
 
 std::filesystem::path object_file_name(std::size_t index) {
@@ -257,7 +127,7 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
         request.configuration == BuildConfiguration::debug ? "debug" : "release";
     const std::filesystem::path build_root = project.root / ".crystal-build" / configuration_name;
     HeaderSignature headers;
-    if (!scan_headers(project.root, headers, result.error_message)) {
+    if (!scan_project_headers(project.root, headers, result.error_message)) {
         return result;
     }
     bool all_success = true;
@@ -278,44 +148,7 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
             continue;
         }
         const std::filesystem::path state_path = target_directory / "state.json";
-        std::map<std::string, UnitState> previous_units;
-        long long previous_headers = -1;
-        std::size_t previous_header_count = 0;
-        std::uint64_t previous_headers_hash = 0;
-        std::string previous_target_signature;
-        bool previous_linked = false;
-        if (std::filesystem::exists(state_path)) {
-            Json state;
-            std::string state_error;
-            if (read_json_file(
-                    state_path,
-                    state_file_limit,
-                    json_depth_limit,
-                    state,
-                    state_error)) {
-                try {
-                previous_headers = state.value("headersSignature", -1LL);
-                previous_header_count = state.value("headerCount", std::size_t{0});
-                previous_headers_hash = state.value("headersContentHash", std::uint64_t{0});
-                previous_target_signature = state.value("targetSignature", "");
-                previous_linked = state.value("linked", false);
-                for (const auto& [unit, timestamp] : state.at("units").items()) {
-                    previous_units[unit] = UnitState{
-                        .timestamp = timestamp.at("timestamp").get<long long>(),
-                        .size = timestamp.at("size").get<std::uint64_t>(),
-                        .content_hash = timestamp.at("contentHash").get<std::uint64_t>(),
-                    };
-                }
-                } catch (...) {
-                previous_units.clear();
-                previous_headers = -1;
-                previous_header_count = 0;
-                previous_headers_hash = 0;
-                previous_target_signature.clear();
-                previous_linked = false;
-                }
-            }
-        }
+        const TargetBuildState previous_state = load_target_state(state_path);
 
         std::ostringstream signature_stream;
         signature_stream << target.name << '|' << project_target_type_name(target.type) << '|'
@@ -368,17 +201,17 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
             };
             current_units[source_relative] = unit_state;
             const std::filesystem::path object_path = object_directory / object_name;
-            const auto previous = previous_units.find(source_relative);
+            const auto previous = previous_state.units.find(source_relative);
             const bool needs_compile =
                 !std::filesystem::is_regular_file(object_path)
-                || previous == previous_units.end()
+                || previous == previous_state.units.end()
                 || previous->second.timestamp != unit_state.timestamp
                 || previous->second.size != unit_state.size
                 || previous->second.content_hash != unit_state.content_hash
-                || previous_headers != headers.newest
-                || previous_header_count != headers.count
-                || previous_headers_hash != headers.content_hash
-                || previous_target_signature != target_signature;
+                || previous_state.headers.newest != headers.newest
+                || previous_state.headers.count != headers.count
+                || previous_state.headers.content_hash != headers.content_hash
+                || previous_state.target_signature != target_signature;
             if (!needs_compile) {
                 target_result.skipped_units.push_back(source_relative);
                 if (request.on_event) {
@@ -456,12 +289,12 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
 
         const std::string output_name = output_file_name(target);
         const std::filesystem::path output_path = target_directory / output_name;
-        const bool need_link = any_rebuilt || !previous_linked
+        const bool need_link = any_rebuilt || !previous_state.linked
                             || !std::filesystem::is_regular_file(output_path)
-                            || previous_headers != headers.newest
-                            || previous_header_count != headers.count
-                            || previous_headers_hash != headers.content_hash
-                            || previous_target_signature != target_signature;
+                            || previous_state.headers.newest != headers.newest
+                            || previous_state.headers.count != headers.count
+                            || previous_state.headers.content_hash != headers.content_hash
+                            || previous_state.target_signature != target_signature;
         if (need_link) {
             if (request.on_event) {
                 request.on_event(
@@ -519,10 +352,8 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
                 || linked.exit_code != 0 || !std::filesystem::is_regular_file(output_path)) {
                 target_result.error_message =
                     linked.error_message.empty() ? "target link failed" : linked.error_message;
-                previous_linked = false;
                 all_success = false;
             } else {
-                previous_linked = true;
                 if (request.on_event) {
                     request.on_event(
                         TaskPhase::linking,
@@ -540,24 +371,15 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
                     "target completed " + target.name);
             }
         }
-        Json units = Json::object();
-        for (const auto& [source_relative, unit_state] : current_units) {
-            units[source_relative] = {
-                {"timestamp", unit_state.timestamp},
-                {"size", unit_state.size},
-                {"contentHash", unit_state.content_hash},
-            };
-        }
-        Json state{
-            {"headersSignature", headers.newest},
-            {"headerCount", headers.count},
-            {"headersContentHash", headers.content_hash},
-            {"targetSignature", target_signature},
-            {"linked", target_result.success},
-            {"units", units},
+        const TargetBuildState next_state{
+            .headers = headers,
+            .target_signature = target_signature,
+            .linked = target_result.success,
+            .units = current_units,
         };
         std::string state_error;
-        if (!write_json_atomic(state_path, state, state_error) && target_result.success) {
+        if (!save_target_state(state_path, next_state, state_error)
+            && target_result.success) {
             target_result.success = false;
             target_result.error_message = "cannot save build state: " + state_error;
             all_success = false;
