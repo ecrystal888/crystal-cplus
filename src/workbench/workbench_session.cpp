@@ -1,5 +1,6 @@
 #include "crystal/ide/workbench_session.hpp"
 
+#include <algorithm>
 #include <utility>
 
 namespace crystal::ide {
@@ -37,6 +38,55 @@ Result<ProjectFile> WorkbenchSession::open_project(std::filesystem::path project
 
 const std::optional<std::filesystem::path>& WorkbenchSession::current_project() const noexcept {
     return current_project_;
+}
+
+Result<BuildRequest> WorkbenchSession::configure_file_build(
+    BuildRequest request,
+    std::string toolchain_id) {
+    ToolchainRegistry registry;
+    std::string error;
+    if (!registry.load_from_file(toolchain_registry_path_, error)) {
+        return std::unexpected(Error{
+            ErrorCode::toolchain_unavailable,
+            std::move(error),
+        });
+    }
+    const std::string selected_id = toolchain_id.empty()
+                                        ? registry.default_toolchain_id()
+                                        : toolchain_id;
+    const auto* toolchain = registry.find(selected_id);
+    if (toolchain == nullptr) {
+        return std::unexpected(Error{
+            ErrorCode::not_found,
+            "toolchain not found: " + selected_id,
+        });
+    }
+    if (!toolchain->enabled || !toolchain->probe.ready() || !toolchain->probe.gxx) {
+        return std::unexpected(Error{
+            ErrorCode::toolchain_unavailable,
+            "toolchain is disabled or not ready: " + selected_id,
+        });
+    }
+    const std::string profile_name =
+        request.configuration == BuildConfiguration::debug ? "debug" : "release";
+    const auto profile = std::find_if(
+        toolchain->profiles.begin(), toolchain->profiles.end(),
+        [&profile_name](const auto& candidate) {
+            return candidate.name == profile_name;
+        });
+    if (profile == toolchain->profiles.end()) {
+        return std::unexpected(Error{
+            ErrorCode::invalid_argument,
+            "toolchain has no profile: " + profile_name,
+        });
+    }
+    request.compiler = *toolchain->probe.gxx;
+    request.compiler_arguments.insert(
+        request.compiler_arguments.end(),
+        profile->compiler_arguments.begin(),
+        profile->compiler_arguments.end());
+    request.use_profile_arguments = true;
+    return request;
 }
 
 TaskSubmission<BuildTask> WorkbenchSession::build_file(

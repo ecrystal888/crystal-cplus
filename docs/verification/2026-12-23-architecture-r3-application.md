@@ -2,7 +2,7 @@
 
 - Debug CTest：9/9 通过
 - Release CTest：9/9 通过
-- Release 两次清洁构建 SHA-256 仍为 `7139AD6874FD504866572ADC850AD39338E64BC7BEFB281B353FECC4B8F480D2`
+- Release 两次清洁构建 SHA-256：`C99B21FEE25D96A7D5DC0F4A70F30090B955C19ABAA9B61EEF15C838C39A57CA`
 
 ## 新增应用层目标
 
@@ -20,6 +20,7 @@
 
 - 统一持有工具链注册表路径、当前项目路径和 TaskScheduler。
 - 提供工具链重载、项目打开、文件构建、编译运行和当前项目后台构建入口。
+- 提供 `configure_file_build`，把工具链默认选择、Debug/Release profile 和编译器路径解析从 CLI 移入应用层。
 - 无项目时返回稳定 `ErrorCode::not_found`。
 - 无效工具链/项目返回 `std::expected<T, Error>`。
 
@@ -33,11 +34,11 @@
 
 - session 测试覆盖错误 expected、工具链重载、无项目错误、项目打开、当前项目后台构建、任务 ID、状态快照和完成事件。
 - 全部旧 process/toolchain/compiler/CLI/task/project/architecture 测试保持通过。
-- CLI 尚未引用 application 目标中的新对象，因此 Release 二进制哈希保持上一轮值，证明重构未改变现有 CLI 行为。
+- CLI 的 build、compile-run 和 project build 已迁移到 WorkbenchSession/TaskScheduler；这些命令现在通过任务 ID 等待并读取结果。
 
 ## 当前边界
 
-- CLI 命令仍直接调用部分具体服务，下一轮迁移到 WorkbenchSession。
+- toolchain registry 管理和单程序 run 仍直接调用具体服务，后续可继续收口到应用端口。
 - TaskScheduler 仍为每任务独立 AsyncOperation 线程加 monitor，尚未形成有界 worker pool；事件只有准备/编译/完成阶段。
 - project.cpp 仍约 953 行，尚未拆 build/state/workspace guard。
 - 旧结果 DTO 仍以字符串错误为主，新 API 已提供稳定 ErrorCode，后续逐步迁移。

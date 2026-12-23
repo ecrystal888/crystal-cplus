@@ -106,3 +106,5 @@ R1 后续补充：Win32 文件身份、原子替换、安全目录、重解析�
 R2/R3 补充：CLI 组合根缩为 23 行，命令迁入 `commands.cpp`；BuildTask/CompileAndRunTask 共用 `AsyncOperation<Result>`，新增 ProjectBuildTask，取消链支持 `std::stop_token` 并保留 atomic 兼容。Debug/Release 8/8，Release 哈希再次复现。TaskScheduler、WorkbenchSession、稳定 ErrorCode 和 `std::expected` 是下一轮应用层工作。
 
 R3 应用层已完成基础：`crystal_application` 提供 TaskScheduler、WorkbenchSession、任务 ID/事件/快照和 ErrorCode/std::expected。Debug/Release 9/9。下一轮将 CLI 迁移到 Session，并把每任务线程收敛为有界执行器及细化构建阶段事件。
+
+R3 迁移补充：CLI build、compile-run、project build 已迁移到 Session/Scheduler；toolchain profile 选择在 Session 内完成。Debug/Release 9/9，Release 新哈希可复现。剩余重点为有界执行器、project.cpp 继续拆分、toolchain/run 命令收口及更细阶段事件。

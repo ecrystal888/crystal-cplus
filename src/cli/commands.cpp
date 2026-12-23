@@ -1,6 +1,7 @@
 #include "crystal/ide/compiler.hpp"
 #include "crystal/ide/project.hpp"
 #include "crystal/ide/toolchain.hpp"
+#include "crystal/ide/workbench_session.hpp"
 #include "../workbench/platform_adapter.hpp"
 
 #include <algorithm>
@@ -25,6 +26,7 @@ using crystal::ide::ProjectBuildRequest;
 using crystal::ide::ProjectBuildService;
 using crystal::ide::ProjectFile;
 using crystal::ide::RunRequest;
+using crystal::ide::WorkbenchSession;
 
 std::string wide_to_utf8(const std::wstring& text) {
     return crystal::ide::platform::utf8_from_wide(text);
@@ -368,48 +370,6 @@ int command_toolchain(const std::vector<std::wstring>& arguments) {
     return info.ready() ? 0 : 1;
 }
 
-bool apply_registered_toolchain(
-    BuildRequest& request,
-    const std::filesystem::path& config,
-    const std::string& requested_id,
-    std::string& error) {
-    crystal::ide::ToolchainRegistry registry;
-    if (!registry.load_from_file(config, error)) {
-        return false;
-    }
-    const std::string selected_id = requested_id.empty()
-                                        ? registry.default_toolchain_id()
-                                        : requested_id;
-    const auto* definition = registry.find(selected_id);
-    if (definition == nullptr) {
-        error = "toolchain not found: " + selected_id;
-        return false;
-    }
-    if (!definition->enabled || !definition->probe.ready()
-        || !definition->probe.gxx) {
-        error = "toolchain is disabled or not ready: " + selected_id;
-        return false;
-    }
-    const std::string profile_name =
-        request.configuration == BuildConfiguration::debug ? "debug" : "release";
-    const auto profile = std::find_if(
-        definition->profiles.begin(), definition->profiles.end(),
-        [&profile_name](const auto& candidate) {
-            return candidate.name == profile_name;
-        });
-    if (profile == definition->profiles.end()) {
-        error = "toolchain has no profile: " + profile_name;
-        return false;
-    }
-    request.compiler = *definition->probe.gxx;
-    request.compiler_arguments.insert(
-        request.compiler_arguments.end(),
-        profile->compiler_arguments.begin(),
-        profile->compiler_arguments.end());
-    request.use_profile_arguments = true;
-    return true;
-}
-
 int command_build(const std::vector<std::wstring>& arguments) {
     if (arguments.empty()) {
         write_stderr("build requires SOURCE\n");
@@ -477,20 +437,28 @@ int command_build(const std::vector<std::wstring>& arguments) {
         write_stderr("build requires --output FILE\n");
         return 2;
     }
+    WorkbenchSession session(registry_config);
     if (!registry_config.empty()) {
-        std::string registry_error;
-        if (!apply_registered_toolchain(
-                request, registry_config, toolchain_id, registry_error)) {
-            write_stderr("build: " + registry_error + "\n");
+        auto configured = session.configure_file_build(std::move(request), toolchain_id);
+        if (!configured) {
+            write_stderr("build: " + configured.error().message + "\n");
             return 1;
         }
+        request = std::move(*configured);
     }
     if (request.compiler.empty()) {
         write_stderr("build requires --compiler or CRYSTAL_CXX with an absolute path\n");
         return 2;
     }
 
-    const auto result = CompilerService::build(request);
+    const auto scheduled = session.build_file(std::move(request));
+    static_cast<void>(session.tasks().wait(scheduled.id));
+    const auto result_value = scheduled.task->result();
+    if (!result_value) {
+        write_stderr("build: task produced no result\n");
+        return 1;
+    }
+    const auto& result = *result_value;
     for (const auto& diagnostic : result.diagnostics) {
         write_stdout(crystal::ide::format_diagnostic(diagnostic) + "\n");
     }
@@ -636,13 +604,15 @@ int command_compile_run(const std::vector<std::wstring>& arguments) {
         write_stderr("compile-run requires --output FILE\n");
         return 2;
     }
+    WorkbenchSession session(registry_config);
     if (!registry_config.empty()) {
-        std::string registry_error;
-        if (!apply_registered_toolchain(
-                request.build, registry_config, toolchain_id, registry_error)) {
-            write_stderr("compile-run: " + registry_error + "\n");
+        auto configured = session.configure_file_build(
+            std::move(request.build), toolchain_id);
+        if (!configured) {
+            write_stderr("compile-run: " + configured.error().message + "\n");
             return 1;
         }
+        request.build = std::move(*configured);
     }
     if (request.build.compiler.empty()) {
         write_stderr(
@@ -650,7 +620,14 @@ int command_compile_run(const std::vector<std::wstring>& arguments) {
         return 2;
     }
 
-    const auto result = CompileAndRunService::run(request);
+    const auto scheduled = session.compile_and_run(std::move(request));
+    static_cast<void>(session.tasks().wait(scheduled.id));
+    const auto result_value = scheduled.task->result();
+    if (!result_value) {
+        write_stderr("compile-run: task produced no result\n");
+        return 1;
+    }
+    const auto& result = *result_value;
     for (const auto& diagnostic : result.build.diagnostics) {
         write_stdout(crystal::ide::format_diagnostic(diagnostic) + "\n");
     }
@@ -794,7 +771,21 @@ int command_project(const std::vector<std::wstring>& arguments) {
         write_stderr("project build requires --toolchain-config FILE\n");
         return 2;
     }
-    const auto built = ProjectBuildService::build(request);
+    WorkbenchSession session(request.toolchain_registry);
+    const auto opened_project = session.open_project(request.project_file);
+    if (!opened_project) {
+        write_stderr("project build: " + opened_project.error().message + "\n");
+        return 1;
+    }
+    const auto scheduled = session.tasks().schedule_project_build(
+        std::move(request), "project build");
+    static_cast<void>(session.tasks().wait(scheduled.id));
+    const auto built_value = scheduled.task->result();
+    if (!built_value) {
+        write_stderr("project build: task produced no result\n");
+        return 1;
+    }
+    const auto& built = *built_value;
     for (const auto& target : built.targets) {
         for (const auto& diagnostic : target.diagnostics) {
             write_stdout(crystal::ide::format_diagnostic(diagnostic) + "\n");
