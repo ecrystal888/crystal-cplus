@@ -32,6 +32,7 @@ target_link_libraries(crystal_platform PUBLIC Threads::Threads)
 # External compiler adapter, diagnostics, single-file build/run, and async task facade.
 add_library(crystal_compiler STATIC
     src/workbench/compiler.cpp
+    src/workbench/compiler_adapter.cpp
     src/workbench/compiler_tasks.cpp
     src/workbench/diagnostics.cpp
 )

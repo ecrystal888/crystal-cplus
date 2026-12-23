@@ -92,6 +92,7 @@ endforeach()
 foreach(portable_file IN ITEMS
     src/workbench/diagnostics.cpp
     src/workbench/compiler.cpp
+    src/workbench/compiler_adapter.cpp
     src/workbench/compiler_tasks.cpp
     src/workbench/task_scheduler.cpp
     src/workbench/toolchain.cpp

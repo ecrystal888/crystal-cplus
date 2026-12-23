@@ -2,7 +2,7 @@
 
 - Debug CTest：9/9 通过
 - Release CTest：9/9 通过
-- Release 两次清洁构建 SHA-256：`4CA80D76266613FC4940ED7D48B4F999BE319537C9A878959F6EF04AE848465C`
+- Release 两次清洁构建 SHA-256：`9A604DB389F0AB0C4A94D81FFFB1EEEBE610936C0848E618E02933A3FA1ECFDA`
 
 ## 新增应用层目标
 
@@ -46,6 +46,7 @@
 
 - `CompilerService::target_compile_arguments` 统一生成 profile、`-I` 与 `-D` 参数，项目层只传结构化路径和定义。
 - `CompilerService::link` 统一处理 executable、GUI executable、shared library 和 static library 的链接/归档计划、工具选择、进程执行与 GCC 诊断解析。
+- 适配器实现独立为 `compiler_adapter.cpp`（92 行），单文件编译实现 `compiler.cpp` 降至 425 行。
 - 架构守卫禁止 project 目标源码出现 `ar.exe`、`-static`、`-shared`、`-mwindows`、`ProcessRunner` 或 `parse_gcc_diagnostics`。
 
 ## 验证
