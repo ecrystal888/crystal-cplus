@@ -2,7 +2,7 @@
 
 - Debug CTest：9/9 通过
 - Release CTest：9/9 通过
-- Release 两次清洁构建 SHA-256：`ADEECCF5BE419BB3927D8C35CC41A5FA5CF38664EF192AF791FE0B85312B5C27`
+- Release 两次清洁构建 SHA-256：`50853F06897035A34AE40BF8D7CE29232DC4BA49A809ECE5E15CBBF804E1969E`
 
 ## 新增应用层目标
 
@@ -60,6 +60,7 @@
 - 项目根递归路径集合签名覆盖 `__has_include`、相对 `../` include 与本地同名头文件遮蔽；新增文件触发保守重建，已引用头文件内容变化按文件哈希精确失效。
 - 构建内文件缓存避免共享头文件重复哈希；编译完成、链接前和状态提交前复核源文件、依赖内容与路径集合，变化返回 `conflict` 且不提交成功状态。
 - Windows 构建期使用递归 `DirectoryChangeWatcher`：一次初始路径集合扫描后由 scoped watcher 监视项目路径变化，忽略 `.crystal-build`/`.git`；监视失败或平台不支持时自动回退全树复核。
+- 初始路径集合扫描通过 `.crystal-build/path-index.json` 按目录缓存时间戳与直接成员；后续只重扫时间戳变化的目录，并重建确定性路径哈希。索引损坏、超限或 schema 不符时自动回退全量扫描。
 - 编译失败单元不写入成功状态；项目外非系统头文件返回 `path_escape`，系统头文件由工具链路径/版本/profile 签名约束。
 - 工具链注册表支持 `trustedIncludeDirectories`/CLI `--trusted-include DIR`；受信任 SDK 头文件由 CompilerAdapter 自动加入 `-I`，按绝对路径唯一签名跟踪内容变化，未登记外部头仍返回 `path_escape`。
 - `project_compile` 提供有界并行单元编译，默认 min(4, hardware_concurrency)、显式值硬上限 64；共享取消链，输出回调统一串行化，结果按源文件顺序合并且链接在所有单元完成后进行。
@@ -94,13 +95,14 @@
 - session 测试观察到项目 preparing、compiling、linking、saving_state、target running 和 terminal completed 阶段事件。
 - 句柄继承探针会确认复用句柄槽仍为非事件对象，Debug/Release 测试套件并发运行时不再产生假阳性。
 - process 测试验证目录 watcher 可检测外部文件新增、忽略 `.crystal-build` 内部对象变化并及时停止。
+- project 测试覆盖路径索引创建、索引损坏后全量回退与重写，以及新增/删除/内容变化场景下增量正确性。
 
 ## 当前边界
 
 - `CompileAndRunResult` 已提供稳定 ErrorCode；`ProcessResult` 仍以 `termination_reason` 和原始输出为主，`ToolchainInfo` 保留缺失工具/探测错误列表，旧文本 API 继续兼容。
 - 固定 worker pool 已替代每任务 worker+monitor 结构；scheduler 销毁时取消活动/等待任务并停止 worker。
 - 项目事件已包含 target、unit、cached/compiled、link、state saved 和 target completed 信息；单文件构建阶段仍较粗。
-- project.cpp 已拆为 `project_json` 70 行、`project_model` 234 行、`project_templates` 173 行、`project_state` 190 行、`project_workspace` 51 行、`project_build_plan` 140 行、`project_dependencies` 298 行、`project_compile` 139 行、`project_progress` 66 行、`project_build_task` 69 行、`project_build` 529 行；公共 project.hpp 保持兼容。
+- project.cpp 已拆为 `project_json` 70 行、`project_model` 234 行、`project_templates` 173 行、`project_state` 190 行、`project_workspace` 51 行、`project_build_plan` 140 行、`project_path_index` 362 行、`project_dependencies` 243 行、`project_compile` 139 行、`project_progress` 66 行、`project_build_task` 69 行、`project_build` 529 行；公共 project.hpp 保持兼容。
 - `project_state` 负责 schema v2 状态和原子保存；`project_dependencies` 负责路径集合、唯一文件签名、缓存与稳定性校验；`project_compile` 负责有界并行单元执行；`project_progress` 负责富进度计数与串行回调；`project_build` 保留目标循环、链接和状态编排。
 - `ProcessResult`、`ToolchainInfo` 和 `ToolchainRegistry` 已提供稳定错误分类；旧 bool/string 外观保留用于兼容，内部新流程使用 Status。
 - `project_build.cpp` 已不再包含 GCC 工具/选项、depfile 解析或直接进程调用，只保留目标规划、并行调度、监视/复核、状态提交和事件编排；当前 529 行。

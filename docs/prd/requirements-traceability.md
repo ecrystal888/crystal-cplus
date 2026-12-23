@@ -9,7 +9,7 @@
 | CR-MAP-001 | `#line` SourceMap、诊断回映、调试前缀映射 | Unicode 文件名 `__FILE__`、二进制临时前缀检查 | verified-windows |
 | CR-PROJ-001 | `ProjectFile`、五种模板、结构化创建错误 | `test_project`、`test_session` 重复/非法项目回归、项目 CLI | verified |
 | CR-PROJ-002 | `ProjectBuildService`、`project_dependencies`、`project_compile`、`project_progress`、受信任 SDK、CompilerAdapter `-MMD` 捕获 | `test_project` 增量/受信 SDK/并行/进度、`test_session` TaskEvent、`test_cli`、双构建哈希 | verified |
-| CR-PROJ-003 | containment、reparse 检查、构建/注册表锁、共享 JSON 限制 | 删除源、联接逃逸、Session 锁冲突、状态/注册表超限测试 | verified |
+| CR-PROJ-003 | containment、reparse 检查、构建/注册表锁、路径索引、共享 JSON 限制 | 删除源、联接逃逸、锁冲突、索引损坏回退、状态/注册表超限 | verified |
 | CR-REL-001 | 静态 CLI、确定性链接、bootstrap、CI YAML | 两次 Release 哈希、清除开发 PATH | verified-local |
 | CR-ARCH-001 | CMake 分层目标、路径 platform、任务/注册表/模板拆分 | `tools/check-architecture.cmake`、CTest architecture | verified-stage |
 | CR-IDE-001 | 尚未实现 | G4B | planned |

@@ -121,6 +121,19 @@ RP_TEST("project") {
     RP_REQUIRE(second.success);
     RP_REQUIRE_EQ(second.targets[0].rebuilt_units.size(), std::size_t{0});
     RP_REQUIRE_EQ(second.targets[0].skipped_units.size(), std::size_t{3});
+    const std::filesystem::path console_path_index =
+        projects / "console/.crystal-build/path-index.json";
+    RP_REQUIRE(std::filesystem::is_regular_file(console_path_index));
+    {
+        std::ofstream output(
+            console_path_index, std::ios::binary | std::ios::trunc);
+        output << "{broken";
+    }
+    const auto after_corrupt_index = ProjectBuildService::build(request);
+    RP_REQUIRE(after_corrupt_index.success);
+    RP_REQUIRE_EQ(after_corrupt_index.targets[0].rebuilt_units.size(), std::size_t{0});
+    RP_REQUIRE(read_file(console_path_index).find("schemaVersion")
+               != std::string::npos);
     const std::filesystem::path unrelated_header =
         projects / "console/include/unrelated.hpp";
     {

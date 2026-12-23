@@ -11,62 +11,7 @@ namespace crystal::ide::detail {
 
 namespace {
 
-void hash_byte(std::uint64_t& hash, unsigned char byte) {
-    hash ^= byte;
-    hash *= 1099511628211ULL;
-}
-
-void hash_text(std::uint64_t& hash, const std::string& text) {
-    for (const char character : text) {
-        hash_byte(hash, static_cast<unsigned char>(character));
-    }
-    hash_byte(hash, 0);
-}
-
-bool reserved_directory_name(const std::filesystem::path& path) {
-    const std::string name = path.filename().string();
-    return name == ".crystal-build" || name == ".git";
-}
-
 }  // namespace
-
-Result<DependencyPathSnapshot> snapshot_dependency_paths(const ProjectFile& project) {
-    DependencyPathSnapshot snapshot;
-    std::error_code filesystem_error;
-    std::filesystem::recursive_directory_iterator iterator(
-        project.root,
-        std::filesystem::directory_options::skip_permission_denied,
-        filesystem_error);
-    const std::filesystem::recursive_directory_iterator end;
-    while (!filesystem_error && iterator != end) {
-        std::error_code entry_error;
-        const bool symlink = iterator->is_symlink(entry_error);
-        const bool directory = !symlink && iterator->is_directory(entry_error);
-        const bool regular = !symlink && iterator->is_regular_file(entry_error);
-        if (entry_error) {
-            filesystem_error = entry_error;
-            break;
-        }
-        const char kind = symlink ? 'l' : (directory ? 'd' : (regular ? 'f' : 'o'));
-        if (directory && reserved_directory_name(iterator->path())) {
-            iterator.disable_recursion_pending();
-            iterator.increment(filesystem_error);
-            continue;
-        }
-        std::string key = path_utf8(iterator->path().lexically_relative(project.root));
-        key.push_back(kind);
-        hash_text(snapshot.hash, key);
-        ++snapshot.count;
-        iterator.increment(filesystem_error);
-    }
-    if (filesystem_error) {
-        return std::unexpected(Error{
-            ErrorCode::io_error,
-            "cannot enumerate project dependency paths: " + filesystem_error.message(),
-        });
-    }
-    return snapshot;
-}
 
 std::optional<DependencyObservation> observe_dependency_file(
     const ProjectFile& project,

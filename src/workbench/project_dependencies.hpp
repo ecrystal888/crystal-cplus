@@ -2,10 +2,9 @@
 
 #include "crystal/ide/error.hpp"
 #include "crystal/ide/project.hpp"
+#include "project_path_index.hpp"
 #include "project_state.hpp"
 
-#include <cstddef>
-#include <cstdint>
 #include <filesystem>
 #include <map>
 #include <optional>
@@ -15,11 +14,6 @@
 
 namespace crystal::ide::detail {
 
-struct DependencyPathSnapshot {
-    std::uint64_t hash{1469598103934665603ULL};
-    std::size_t count{0};
-};
-
 struct DependencyObservation {
     DependencyState state;
     std::filesystem::file_time_type modified{};
@@ -28,8 +22,6 @@ struct DependencyObservation {
 using DependencySignatureCache =
     std::map<std::string, std::optional<DependencyObservation>>;
 
-[[nodiscard]] Result<DependencyPathSnapshot> snapshot_dependency_paths(
-    const ProjectFile& project);
 [[nodiscard]] std::optional<DependencyObservation> observe_dependency_file(
     const ProjectFile& project,
     const std::string& relative,
