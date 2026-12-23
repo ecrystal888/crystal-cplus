@@ -1,0 +1,95 @@
+#pragma once
+
+#include "crystal/ide/compiler.hpp"
+
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace crystal::ide {
+
+enum class ProjectTargetType {
+    executable,
+    gui_executable,
+    static_library,
+    shared_library,
+};
+
+struct ProjectTarget {
+    std::string name{};
+    ProjectTargetType type{ProjectTargetType::executable};
+    std::vector<std::string> source_files{};
+    std::vector<std::string> include_directories{};
+    std::vector<std::string> definitions{};
+    std::string output_name{};
+};
+
+struct ProjectFile {
+    int schema_version{1};
+    std::string name;
+    std::filesystem::path root;
+    std::vector<ProjectTarget> targets;
+
+    [[nodiscard]] bool load_from_file(
+        const std::filesystem::path& path,
+        std::string& error);
+    [[nodiscard]] bool save_to_file(
+        const std::filesystem::path& path,
+        std::string& error) const;
+    [[nodiscard]] const ProjectTarget* find_target(const std::string& target_name) const;
+    [[nodiscard]] std::filesystem::path resolve_project_path(
+        const std::string& relative,
+        std::string& error) const;
+};
+
+[[nodiscard]] const char* project_target_type_name(ProjectTargetType type);
+
+struct ProjectCreationResult {
+    std::filesystem::path project_file;
+    std::vector<std::filesystem::path> generated_files;
+    bool success{false};
+    std::string error_message;
+};
+
+[[nodiscard]] ProjectCreationResult create_project_from_template(
+    const std::string& template_name,
+    const std::string& project_name,
+    const std::filesystem::path& root_directory);
+
+struct ProjectBuildRequest {
+    std::filesystem::path project_file;
+    std::filesystem::path toolchain_registry;
+    std::string toolchain_id;
+    BuildConfiguration configuration{BuildConfiguration::release};
+    std::shared_ptr<std::atomic_bool> cancellation{};
+    ProcessOutputCallback on_standard_output{};
+    ProcessOutputCallback on_standard_error{};
+    std::uint32_t timeout_milliseconds{120U * 1000U};
+};
+
+struct TargetBuildResult {
+    std::string target_name;
+    bool success{false};
+    std::filesystem::path output_file;
+    std::vector<std::string> rebuilt_units;
+    std::vector<std::string> skipped_units;
+    std::vector<Diagnostic> diagnostics;
+    std::string error_message;
+};
+
+struct ProjectBuildResult {
+    bool success{false};
+    std::vector<TargetBuildResult> targets;
+    std::string error_message;
+};
+
+class ProjectBuildService final {
+public:
+    [[nodiscard]] static ProjectBuildResult build(const ProjectBuildRequest& request);
+    [[nodiscard]] static bool clean(
+        const std::filesystem::path& project_file,
+        std::string& error);
+};
+
+}  // namespace crystal::ide

@@ -92,6 +92,22 @@ $config = '.crystal\toolchains.json'
 
 注册表区分 `bundled`、`user`、`discovered` 来源；发现项不能覆盖内置项，内置项只能停用不能删除。
 
+## 项目构建
+
+```powershell
+.\.\build\windows-x64-debug\crystal-cpp-ide.exe project new `
+  --template console-cpp --name Demo --root out\Demo
+.\.\build\windows-x64-debug\crystal-cpp-ide.exe project build `
+  out\Demo\project.crystal.json --toolchain-config $config `
+  --toolchain bundled --config release
+.\.\build\windows-x64-debug\crystal-cpp-ide.exe project list `
+  out\Demo\project.crystal.json
+.\.\build\windows-x64-debug\crystal-cpp-ide.exe project clean `
+  out\Demo\project.crystal.json
+```
+
+项目中间文件位于项目根 `.crystal-build`。修改工具链、编译集、宏、包含目录、源文件或任一项目头文件都会触发保守重建；未变化时跳过全部单元和链接。
+
 ## Windows CI
 
 `.github/workflows/ci.yml` 在 Windows runner 上执行锁定工具链引导、最新版检查、Debug/Release 构建与测试、Release 哈希复现、安装后 DLL 依赖检查和 Git 空白检查。

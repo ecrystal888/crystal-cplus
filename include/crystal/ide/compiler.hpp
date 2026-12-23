@@ -32,6 +32,7 @@ struct BuildRequest {
     ProcessOutputCallback on_standard_output{};
     ProcessOutputCallback on_standard_error{};
     bool use_profile_arguments{false};
+    bool compile_only{false};
     std::uint32_t timeout_milliseconds{120U * 1000U};
 };
 

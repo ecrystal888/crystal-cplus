@@ -28,7 +28,7 @@ RP_TEST("cli") {
     });
     RP_REQUIRE(version.started);
     RP_REQUIRE_EQ(version.exit_code, 0);
-    RP_REQUIRE(version.standard_output.find("crystal-cpp-ide 0.2.0") != std::string::npos);
+    RP_REQUIRE(version.standard_output.find("crystal-cpp-ide 0.3.0") != std::string::npos);
 
     const auto invalid_timeout = ProcessRunner::run(ProcessRequest{
         .executable = cli,
@@ -154,6 +154,62 @@ RP_TEST("cli") {
     RP_REQUIRE_EQ(registry_list.exit_code, 0);
     RP_REQUIRE(registry_list.standard_output.find("cli-toolchain") != std::string::npos);
     RP_REQUIRE(registry_list.standard_output.find("default") != std::string::npos);
+
+    const std::filesystem::path project_root = directory / "cli-project";
+    const auto project_new = ProcessRunner::run(ProcessRequest{
+        .executable = cli,
+        .arguments = {
+            "project", "new",
+            "--template", "console-cpp",
+            "--name", "CliProject",
+            "--root", path_to_utf8(project_root),
+        },
+        .timeout_milliseconds = 30U * 1000U,
+    });
+    RP_REQUIRE(project_new.started);
+    RP_REQUIRE_EQ(project_new.exit_code, 0);
+    const std::filesystem::path project_file = project_root / "project.crystal.json";
+    RP_REQUIRE(std::filesystem::is_regular_file(project_file));
+
+    const auto project_build = ProcessRunner::run(ProcessRequest{
+        .executable = cli,
+        .arguments = {
+            "project", "build",
+            path_to_utf8(project_file),
+            "--toolchain-config", path_to_utf8(registry_path),
+            "--toolchain", "cli-toolchain",
+            "--config", "release",
+        },
+        .timeout_milliseconds = 120U * 1000U,
+    });
+    RP_REQUIRE(project_build.started);
+    RP_REQUIRE_EQ(project_build.exit_code, 0);
+    RP_REQUIRE(project_build.standard_output.find("rebuilt 2") != std::string::npos);
+
+    const auto project_incremental = ProcessRunner::run(ProcessRequest{
+        .executable = cli,
+        .arguments = {
+            "project", "build",
+            path_to_utf8(project_file),
+            "--toolchain-config", path_to_utf8(registry_path),
+            "--toolchain", "cli-toolchain",
+            "--config", "release",
+        },
+        .timeout_milliseconds = 120U * 1000U,
+    });
+    RP_REQUIRE(project_incremental.started);
+    RP_REQUIRE_EQ(project_incremental.exit_code, 0);
+    RP_REQUIRE(project_incremental.standard_output.find("rebuilt 0") != std::string::npos);
+    RP_REQUIRE(project_incremental.standard_output.find("skipped 2") != std::string::npos);
+
+    const auto project_clean = ProcessRunner::run(ProcessRequest{
+        .executable = cli,
+        .arguments = {"project", "clean", path_to_utf8(project_file)},
+        .timeout_milliseconds = 30U * 1000U,
+    });
+    RP_REQUIRE(project_clean.started);
+    RP_REQUIRE_EQ(project_clean.exit_code, 0);
+    RP_REQUIRE(!std::filesystem::exists(project_root / ".crystal-build"));
 
     std::error_code ignored;
     std::filesystem::remove_all(directory, ignored);

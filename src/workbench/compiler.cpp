@@ -436,6 +436,9 @@ BuildResult CompilerService::build(const BuildRequest& request) {
         "-iquote",
         ".",
     };
+    if (request.compile_only) {
+        arguments.emplace_back("-c");
+    }
     if (!request.working_directory.empty() && is_ascii(request.working_directory)) {
         std::error_code working_directory_error;
         const std::filesystem::path include_directory =

@@ -2,7 +2,7 @@
 
 Crystal C++ IDE 是依据现有审查报告、PRD 和开发规则建立的 Windows x64 C/C++ 工作台实现。
 
-当前版本为 `0.2.0`，完成了专家验收路线中的 G0—G2 核心工作：
+当前版本为 `0.3.0`，完成了专家验收路线中的 G0—G3 核心工作：
 
 - Windows 原生进程执行、三个标准流的显式句柄白名单、Job Object 进程树清理；
 - 实时标准流回调、增量标准输入、协作取消、结构化停止原因；
@@ -13,8 +13,10 @@ Crystal C++ IDE 是依据现有审查报告、PRD 和开发规则建立的 Windo
 - 结构化持久化工具链注册表、来源区分、启停、重新探测、默认选择和独立编译集；
 - GCC/G++、GDB、GDB Server、Make、WinRes 的能力探测；
 - 确定性 Release 链接和自包含 CLI，安装后不依赖 MinGW 运行库 DLL。
+- 版本化 `project.crystal.json` 项目模型和五种构建模板；
+- 多单元 C/C++ 控制台、GUI、静态库和共享库构建、保守头文件内容签名、增量构建和受控 clean。
 
-当前仍是核心与 CLI 阶段，不包含 GUI、项目构建图、GDB/MI 会话和自研 C++ 编译器前端。
+当前仍是核心与 CLI 阶段，不包含 GUI、GDB/MI 会话和自研 C++ 编译器前端。
 
 文档：
 
@@ -22,5 +24,6 @@ Crystal C++ IDE 是依据现有审查报告、PRD 和开发规则建立的 Windo
 - [ADR-0001 核心纵向切片](docs/adr/0001-workbench-core-slice.md)
 - [专家团队验收与演进报告](docs/reviews/2026-12-23-expert-acceptance-review.md)
 - [Crystal 0.2.0 G0—G2 验证记录](docs/verification/2026-12-23-crystal-g0-g2.md)
+- [Crystal 0.3.0 G3 验证记录](docs/verification/2026-12-23-crystal-g3.md)
 - [原始行为审查与系统架构](review-output/01-审查报告与系统架构.md)
 - [产品需求文档](review-output/02-产品需求文档PRD.md)

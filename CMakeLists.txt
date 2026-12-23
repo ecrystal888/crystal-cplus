@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 4.0)
 
-project(CrystalCppIDE VERSION 0.2.0 LANGUAGES CXX)
+project(CrystalCppIDE VERSION 0.3.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_EXTENSIONS OFF)
 
@@ -15,6 +15,7 @@ add_library(workbench_core STATIC
     src/workbench/compiler.cpp
     src/workbench/diagnostics.cpp
     src/workbench/process.cpp
+    src/workbench/project.cpp
     src/workbench/toolchain.cpp
 )
 
@@ -104,6 +105,7 @@ if(BUILD_TESTING)
         tests/test_compiler.cpp
         tests/test_diagnostics.cpp
         tests/test_process.cpp
+        tests/test_project.cpp
         tests/test_tasks.cpp
         tests/test_toolchain.cpp
     )
@@ -130,7 +132,7 @@ if(BUILD_TESTING)
     endif()
     crystal_configure_warnings(workbench-tests)
 
-    foreach(test_name process toolchain diagnostics compiler cli task)
+    foreach(test_name process toolchain diagnostics compiler cli task project)
         add_test(NAME ${test_name} COMMAND workbench-tests ${test_name})
     endforeach()
 endif()
