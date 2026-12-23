@@ -2,7 +2,7 @@
 
 - Debug CTest：9/9 通过
 - Release CTest：9/9 通过
-- Release 两次清洁构建 SHA-256：`C99B21FEE25D96A7D5DC0F4A70F30090B955C19ABAA9B61EEF15C838C39A57CA`
+- Release 两次清洁构建 SHA-256：`80F9E837C0D1E00C2785BBDDA0FCD535E2F0EA91F0CB8D25AE7B8BB71BF84372`
 
 ## 新增应用层目标
 
@@ -14,6 +14,8 @@
 - 返回稳定递增的 `TaskId` 和类型化 `TaskSubmission<T>`。
 - 支持 BuildTask、CompileAndRunTask、ProjectBuildTask 调度。
 - 提供取消、等待、任务状态快照和 `drain_events()` 可拉取事件队列。
+- 默认并发上限为 min(4, hardware_concurrency)，可显式设置；排队任务保持 pending，不创建运行线程。
+- 活动任务完成后自动释放槽位并启动队首任务。
 - GUI 可在 UI 主线程定时拉取事件，避免管道线程直接操作控件。
 
 ## WorkbenchSession
@@ -35,10 +37,12 @@
 - session 测试覆盖错误 expected、工具链重载、无项目错误、项目打开、当前项目后台构建、任务 ID、状态快照和完成事件。
 - 全部旧 process/toolchain/compiler/CLI/task/project/architecture 测试保持通过。
 - CLI 的 build、compile-run 和 project build 已迁移到 WorkbenchSession/TaskScheduler；这些命令现在通过任务 ID 等待并读取结果。
+- bounded=1 测试证明第一任务 running、第二任务 pending；取消后两者进入 cancelled。
 
 ## 当前边界
 
 - toolchain registry 管理和单程序 run 仍直接调用具体服务，后续可继续收口到应用端口。
-- TaskScheduler 仍为每任务独立 AsyncOperation 线程加 monitor，尚未形成有界 worker pool；事件只有准备/编译/完成阶段。
+- 有界队列已限制活动任务数；每个活动任务仍由 AsyncOperation 工作线程和完成 monitor 组成，下一步可进一步合并为固定 worker pool。
+- 事件只有准备/编译/完成阶段，尚未细化为目标、单元、链接和状态保存事件。
 - project.cpp 仍约 953 行，尚未拆 build/state/workspace guard。
 - 旧结果 DTO 仍以字符串错误为主，新 API 已提供稳定 ErrorCode，后续逐步迁移。

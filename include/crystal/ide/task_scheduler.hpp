@@ -18,7 +18,9 @@ struct TaskSubmission {
 
 class TaskScheduler final {
 public:
-    TaskScheduler();
+    struct State;
+
+    explicit TaskScheduler(std::size_t max_concurrent = 0);
 
     [[nodiscard]] TaskSubmission<BuildTask> schedule_build(
         BuildRequest request,
@@ -36,7 +38,6 @@ public:
     [[nodiscard]] std::vector<TaskEvent> drain_events();
 
 private:
-    struct State;
     std::shared_ptr<State> state_;
 };
 

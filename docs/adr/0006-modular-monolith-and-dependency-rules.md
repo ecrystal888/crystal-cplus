@@ -47,6 +47,7 @@ crystal_workbench (INTERFACE composition facade)
 - R3 基础：统一 `TaskStatus/TaskPhase`、`AsyncOperation<Result>`、`std::stop_token` 和 `ProjectBuildTask`；Build/CompileRun/ProjectBuild 不再各自实现线程状态机。
 - R3 应用层：新增 `crystal_application`、`TaskScheduler`、`WorkbenchSession`、TaskId/Event/Snapshot 和 `std::expected<T, Error>`；GUI/CLI 共享入口已建立。
 - CLI 的 build、compile-run、project build 已通过 WorkbenchSession 调度；工具链 profile 解析已从展示层移入 Session。
+- TaskScheduler 已使用有界并发队列，默认上限 min(4, hardware_concurrency)，可显式配置。
 
 ## 后续阶段
 

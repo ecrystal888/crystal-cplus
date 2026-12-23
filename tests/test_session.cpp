@@ -7,6 +7,7 @@
 
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <thread>
 
@@ -107,6 +108,29 @@ RP_TEST("session") {
     RP_REQUIRE(snapshots[0].kind == TaskKind::project_build);
     RP_REQUIRE(snapshots[0].status == TaskStatus::succeeded);
     RP_REQUIRE_EQ(snapshots[0].label, std::string("session project build"));
+
+    TaskScheduler bounded(1);
+    const std::filesystem::path slow_source = root / "slow.cpp";
+    {
+        std::ofstream output(slow_source);
+        output << "int main() { return 0; }\n";
+    }
+    crystal::ide::BuildRequest slow_request;
+    slow_request.source = slow_source;
+    slow_request.output = root / "slow.exe";
+    slow_request.compiler = std::filesystem::path(CRYSTAL_TEST_SLOW_PROBE);
+    slow_request.timeout_milliseconds = 60U * 1000U;
+    const auto first_slow = bounded.schedule_build(slow_request, "slow-1");
+    const auto second_slow = bounded.schedule_build(slow_request, "slow-2");
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    const auto bounded_snapshots = bounded.tasks();
+    RP_REQUIRE_EQ(bounded_snapshots.size(), std::size_t{2});
+    RP_REQUIRE(bounded_snapshots[0].status == TaskStatus::running);
+    RP_REQUIRE(bounded_snapshots[1].status == TaskStatus::pending);
+    RP_REQUIRE(bounded.cancel(second_slow.id));
+    RP_REQUIRE(bounded.cancel(first_slow.id));
+    RP_REQUIRE(bounded.wait(first_slow.id) == TaskStatus::cancelled);
+    RP_REQUIRE(bounded.wait(second_slow.id) == TaskStatus::cancelled);
 
     std::error_code ignored;
     std::filesystem::remove_all(root, ignored);

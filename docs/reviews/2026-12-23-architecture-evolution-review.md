@@ -108,3 +108,5 @@ R2/R3 补充：CLI 组合根缩为 23 行，命令迁入 `commands.cpp`；BuildT
 R3 应用层已完成基础：`crystal_application` 提供 TaskScheduler、WorkbenchSession、任务 ID/事件/快照和 ErrorCode/std::expected。Debug/Release 9/9。下一轮将 CLI 迁移到 Session，并把每任务线程收敛为有界执行器及细化构建阶段事件。
 
 R3 迁移补充：CLI build、compile-run、project build 已迁移到 Session/Scheduler；toolchain profile 选择在 Session 内完成。Debug/Release 9/9，Release 新哈希可复现。剩余重点为有界执行器、project.cpp 继续拆分、toolchain/run 命令收口及更细阶段事件。
+
+R3 执行器补充：TaskScheduler 已改为有界并发队列，默认 min(4, hardware_concurrency)，排队任务保持 pending；CLI 三项核心命令已通过 Session 调度。Debug/Release 9/9，Release 哈希 `80F9E837C0D1E00C2785BBDDA0FCD535E2F0EA91F0CB8D25AE7B8BB71BF84372` 可复现。
