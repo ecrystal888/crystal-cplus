@@ -38,7 +38,10 @@ void write_file(const std::filesystem::path& path, const std::string& content) {
 
 std::string read_file(const std::filesystem::path& path) {
     std::ifstream input(path, std::ios::binary);
-    return std::string(std::istreambuf_iterator<char>(input), {});
+    RP_REQUIRE(input.is_open());
+    std::string content(std::istreambuf_iterator<char>(input), {});
+    RP_REQUIRE(!content.empty());
+    return content;
 }
 
 }  // namespace
@@ -427,8 +430,8 @@ RP_TEST("compiler") {
     RP_REQUIRE(
         unicode_debug_run.standard_output.find("crystal-cpp-ide-")
         == std::string::npos);
-    RP_REQUIRE(
-        read_file(unicode_debug_output).find("crystal-cpp-ide-") == std::string::npos);
+    const std::string unicode_debug_bytes = read_file(unicode_debug_output);
+    RP_REQUIRE(unicode_debug_bytes.find("crystal-cpp-ide-") == std::string::npos);
 
     write_file(
         header_directory / "bad_header.h",

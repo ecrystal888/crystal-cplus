@@ -276,21 +276,13 @@ BuildResult CompilerService::build(const BuildRequest& request) {
     std::filesystem::path compiler_working_directory;
     std::string source_argument;
     std::string output_argument;
-    std::string debug_directory_prefix;
     if (direct_ascii_source) {
         compiler_working_directory = source.parent_path();
         source_argument = path_utf8(source.filename());
         output_argument = path_utf8(staging_output);
     } else if (is_ascii(staging_source) && is_ascii(staging_output)) {
         compiler_working_directory = source.parent_path();
-        const std::filesystem::path relative_staging =
-            staging_source.lexically_relative(compiler_working_directory);
-        if (!relative_staging.empty() && is_ascii(relative_staging)) {
-            source_argument = relative_staging.generic_string();
-            debug_directory_prefix = relative_staging.parent_path().generic_string();
-        } else {
-            source_argument = path_utf8(staging_source);
-        }
+        source_argument = path_utf8(staging_source);
         output_argument = path_utf8(staging_output);
     } else {
         compiler_working_directory = staging.path();
@@ -328,11 +320,14 @@ BuildResult CompilerService::build(const BuildRequest& request) {
         "-iquote",
         ".",
     };
-    if (!direct_ascii_source && !source_argument.empty()) {
-        arguments.push_back("-fdebug-prefix-map=" + source_argument + "=.");
-        if (!debug_directory_prefix.empty()) {
+    if (!direct_ascii_source) {
+        if (is_ascii(staging_source)) {
             arguments.push_back(
-                "-fdebug-prefix-map=" + debug_directory_prefix + "=.");
+                "-fdebug-prefix-map=" + path_utf8(staging_source) + "=.");
+        }
+        if (is_ascii(staging.path())) {
+            arguments.push_back(
+                "-fdebug-prefix-map=" + path_utf8(staging.path()) + "=.");
         }
     }
     if (request.compile_only) {

@@ -31,6 +31,43 @@ function ConvertTo-GdbPath {
     return $Path.Replace([char]92, [char]47)
 }
 
+function Get-AsciiSafePath {
+    param([string]$Path)
+    if ($Path -notmatch '[^\x00-\x7F]') {
+        return $Path
+    }
+    if (-not ('CrystalNativePath' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+
+public static class CrystalNativePath {
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern uint GetShortPathName(
+        string longPath,
+        StringBuilder shortPath,
+        uint bufferLength);
+
+    public static string GetShortPath(string path) {
+        StringBuilder buffer = new StringBuilder(32768);
+        uint length = GetShortPathName(path, buffer, (uint)buffer.Capacity);
+        if (length == 0 || length >= buffer.Capacity) {
+            throw new InvalidOperationException(
+                "GetShortPathName failed with Win32 error " + Marshal.GetLastWin32Error());
+        }
+        return buffer.ToString();
+    }
+}
+'@
+    }
+    $shortPath = [CrystalNativePath]::GetShortPath($Path)
+    if ($shortPath -match '[^\x00-\x7F]') {
+        throw "temporary path has no ASCII-safe short form: $shortPath"
+    }
+    return $shortPath
+}
+
 if ([string]::IsNullOrWhiteSpace($CliPath)) {
     $candidates = @(
         (Join-Path $repoRoot 'build\windows-x64-debug\crystal-cpp-ide.exe'),
@@ -71,7 +108,8 @@ $mu = [string][char]0x76EE
 $projectDirectoryName = "${zhong}${wen} ${xiang}${mu}"
 $sourceFileName = "${zhong}${wen} ${zhan}${zhen}.cpp"
 
-$tempBase = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd([char]92, [char]47)
+$tempBase = Get-AsciiSafePath (
+    [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd([char]92, [char]47))
 $tempPrefix = $tempBase + [IO.Path]::DirectorySeparatorChar
 $workRoot = Join-Path $tempBase ('crystal-gdb-sourcemap-' + [Guid]::NewGuid().ToString('N'))
 $fullRoot = [IO.Path]::GetFullPath($workRoot)
@@ -106,6 +144,11 @@ int main() {
     if (-not (Test-Path -LiteralPath $originalExecutable -PathType Leaf)) {
         throw 'Crystal debug build did not produce the expected executable'
     }
+    $debugExecutableText = [Text.Encoding]::ASCII.GetString(
+        [IO.File]::ReadAllBytes($originalExecutable))
+    if ($debugExecutableText.Contains('crystal-cpp-ide-')) {
+        throw 'Debug executable contains a Crystal staging path prefix'
+    }
 
     # GDB for MinGW 18.1 opens executables through narrow Windows path APIs. Keep
     # the executable on an ASCII staging path while preserving Unicode source
@@ -127,6 +170,7 @@ int main() {
         'set host-charset UTF-8',
         'set charset UTF-8',
         ('file "' + (ConvertTo-GdbPath $gdbExecutable) + '"'),
+        'info sources',
         ('set environment PATH "' + $gdbSearchPath + '"'),
         ('break "' + $sourceFileName + ':2"'),
         'run',
@@ -154,7 +198,8 @@ int main() {
     $stdoutTask = $process.StandardOutput.ReadToEndAsync()
     $stderrTask = $process.StandardError.ReadToEndAsync()
     if (-not $process.WaitForExit(60000)) {
-        $process.Kill()
+        & (Join-Path $env:SystemRoot 'System32\taskkill.exe') /PID $process.Id /T /F | Out-Null
+        $process.WaitForExit(5000) | Out-Null
         throw 'GDB did not exit within 60 seconds'
     }
     $stdout = $stdoutTask.Result

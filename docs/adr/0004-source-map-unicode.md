@@ -21,3 +21,7 @@
 
 - 当前只接管 GCC `#line` 与调试物理路径；GDB 18.1 的断点、栈帧和中文路径约束已验证，见 ADR-0010 与 `docs/verification/2026-12-23-gdb-sourcemap-acceptance.md`；GDB/MI 会话端到端仍属 G4B。
 - 自研编译器未来在 SourceManager 中直接保存 UTF-8 逻辑路径，不依赖外部编译器暂存适配。
+
+## 实施补正
+
+- G4B 前复审发现相对 `-fdebug-prefix-map` 无法匹配 GCC 规范化后的绝对暂存源路径，导致 Debug EXE 仍含 `crystal-cpp-ide-*`。实现已改为传入绝对 ASCII 暂存源参数，并对 ASCII 绝对暂存源和目录同时建立映射；Compiler 测试检查产物字节，GDB 验收同时执行 `info sources` 并检查零暂存前缀。
