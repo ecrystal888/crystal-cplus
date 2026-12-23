@@ -19,6 +19,7 @@ using crystal::ide::BuildTaskStatus;
 using crystal::ide::CompileAndRunRequest;
 using crystal::ide::CompileAndRunService;
 using crystal::ide::CompileAndRunTask;
+using crystal::ide::ErrorCode;
 using crystal::ide::ProcessTerminationReason;
 using crystal::ide::RunRequest;
 using crystal::ide::RunTask;
@@ -126,6 +127,7 @@ RP_TEST("task") {
     const auto slow_result = slow_task.wait();
     const auto build_cancel_elapsed = std::chrono::steady_clock::now() - build_cancel_started;
     RP_REQUIRE(slow_task.status() == BuildTaskStatus::cancelled);
+    RP_REQUIRE(slow_result.error_code == ErrorCode::cancelled);
     RP_REQUIRE(
         slow_result.process.termination_reason == ProcessTerminationReason::cancelled);
     RP_REQUIRE(build_cancel_elapsed < std::chrono::seconds(2));

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "crystal/ide/diagnostics.hpp"
+#include "crystal/ide/error.hpp"
 #include "crystal/ide/process.hpp"
 #include "crystal/ide/task.hpp"
 
@@ -42,6 +43,7 @@ struct BuildResult {
     bool success{false};
     ProcessResult process{};
     std::vector<Diagnostic> diagnostics{};
+    ErrorCode error_code{ErrorCode::internal_error};
     std::string error_message{};
 };
 
@@ -70,6 +72,7 @@ struct LinkResult {
     bool success{false};
     ProcessResult process{};
     std::vector<Diagnostic> diagnostics{};
+    ErrorCode error_code{ErrorCode::internal_error};
     std::string error_message{};
 };
 

@@ -77,6 +77,7 @@ struct ProjectBuildRequest {
 struct TargetBuildResult {
     std::string target_name;
     bool success{false};
+    ErrorCode error_code{ErrorCode::internal_error};
     std::filesystem::path output_file;
     std::vector<std::string> rebuilt_units;
     std::vector<std::string> skipped_units;
@@ -88,6 +89,7 @@ struct TargetBuildResult {
 
 struct ProjectBuildResult {
     bool success{false};
+    ErrorCode error_code{ErrorCode::internal_error};
     std::vector<TargetBuildResult> targets;
     std::string error_message;
 };

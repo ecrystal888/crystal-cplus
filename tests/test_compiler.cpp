@@ -12,6 +12,7 @@
 using crystal::ide::BuildConfiguration;
 using crystal::ide::BuildRequest;
 using crystal::ide::CompilerService;
+using crystal::ide::ErrorCode;
 using crystal::ide::LinkOutputKind;
 using crystal::ide::LinkRequest;
 using crystal::ide::ProgramRunner;
@@ -167,6 +168,17 @@ RP_TEST("compiler") {
     const auto shared_result = CompilerService::link(shared_link);
     RP_REQUIRE(shared_result.success);
     RP_REQUIRE(std::filesystem::is_regular_file(adapter_directory / "crystal-adapter.dll"));
+    LinkRequest failing_link = executable_link;
+    failing_link.object_files = {"missing.o"};
+    failing_link.output_name = "missing.exe";
+    const auto failing_link_result = CompilerService::link(failing_link);
+    RP_REQUIRE(!failing_link_result.success);
+    RP_REQUIRE(failing_link_result.error_code == ErrorCode::build_failed);
+    LinkRequest missing_archiver = archive_link;
+    missing_archiver.toolchain_root = adapter_directory;
+    const auto missing_archiver_result = CompilerService::link(missing_archiver);
+    RP_REQUIRE(!missing_archiver_result.success);
+    RP_REQUIRE(missing_archiver_result.error_code == ErrorCode::toolchain_unavailable);
 
     const std::filesystem::path broken_source = directory / "broken.cpp";
     const std::filesystem::path broken_output = directory / "broken.exe";
@@ -180,10 +192,26 @@ RP_TEST("compiler") {
     build_request.output = broken_output;
     const auto broken = CompilerService::build(build_request);
     RP_REQUIRE(!broken.success);
+    RP_REQUIRE(broken.error_code == ErrorCode::build_failed);
     RP_REQUIRE(!broken.diagnostics.empty());
     RP_REQUIRE(broken.diagnostics.front().line.has_value());
     RP_REQUIRE_EQ(*broken.diagnostics.front().line, std::uint32_t{3});
     RP_REQUIRE(!std::filesystem::exists(broken_output));
+
+    BuildRequest launch_request = build_request;
+    launch_request.output = directory / "missing-compiler.exe";
+    launch_request.compiler = directory / "missing-compiler.exe";
+    const auto launch_failure = CompilerService::build(launch_request);
+    RP_REQUIRE(!launch_failure.success);
+    RP_REQUIRE(launch_failure.error_code == ErrorCode::process_launch_failed);
+
+    BuildRequest timeout_request = build_request;
+    timeout_request.output = directory / "compiler-timeout.exe";
+    timeout_request.compiler = std::filesystem::path(CRYSTAL_TEST_SLOW_PROBE);
+    timeout_request.timeout_milliseconds = 150U;
+    const auto timeout_failure = CompilerService::build(timeout_request);
+    RP_REQUIRE(!timeout_failure.success);
+    RP_REQUIRE(timeout_failure.error_code == ErrorCode::process_timeout);
 
     const std::filesystem::path c_source = directory / L"hello 测试.c";
     const std::filesystem::path c_output = directory / L"hello 测试 c.exe";
@@ -213,6 +241,7 @@ RP_TEST("compiler") {
     build_request.compiler = std::filesystem::path(CRYSTAL_TEST_CXX_COMPILER);
     const auto same_file = CompilerService::build(build_request);
     RP_REQUIRE(!same_file.success);
+    RP_REQUIRE(same_file.error_code == ErrorCode::invalid_argument);
     RP_REQUIRE(same_file.error_message.find("must not refer") != std::string::npos);
     RP_REQUIRE_EQ(read_file(protected_source), protected_contents);
 
@@ -223,6 +252,7 @@ RP_TEST("compiler") {
     build_request.output = hard_link;
     const auto hard_link_result = CompilerService::build(build_request);
     RP_REQUIRE(!hard_link_result.success);
+    RP_REQUIRE(hard_link_result.error_code == ErrorCode::invalid_argument);
     RP_REQUIRE_EQ(read_file(protected_source), protected_contents);
 
     const std::filesystem::path header_directory = directory / "项目 src";
@@ -309,6 +339,7 @@ RP_TEST("compiler") {
     build_request.output = directory / "bad-header.exe";
     const auto bad_header = CompilerService::build(build_request);
     RP_REQUIRE(!bad_header.success);
+    RP_REQUIRE(bad_header.error_code == ErrorCode::build_failed);
     bool header_diagnostic_found = false;
     for (const auto& diagnostic : bad_header.diagnostics) {
         if (diagnostic.file.ends_with("bad_header.h") && diagnostic.line == 3U) {
@@ -327,6 +358,7 @@ RP_TEST("compiler") {
     build_request.working_directory.clear();
     const auto huge = CompilerService::build(build_request);
     RP_REQUIRE(!huge.success);
+    RP_REQUIRE(huge.error_code == ErrorCode::invalid_argument);
     RP_REQUIRE(huge.error_message.find("64 MiB") != std::string::npos);
 
     std::error_code ignored;

@@ -5,10 +5,10 @@
 | CR-PLAT-001 | `src/workbench/process.cpp` | `tests/test_process.cpp`、句柄探针、进程树探针 | verified |
 | CR-TASK-001 | `ProcessInputBuffer`、`BuildTask`、`CompileAndRunTask` | `tests/test_tasks.cpp`、`tests/test_process.cpp` | verified |
 | CR-TOOL-001 | `toolchain.cpp`、`toolchain_registry.cpp`、`WorkbenchSession` 工具链用例 | `test_toolchain`、`test_cli`、`test_session` 跨进程锁冲突回归 | verified |
-| CR-BUILD-001 | `CompilerService`、`ProgramRunner` | `tests/test_compiler.cpp`、`tests/test_cli.cpp` | verified |
+| CR-BUILD-001 | `CompilerService`、链接适配器、结构化构建错误 | `test_compiler`/`test_tasks` 失败与取消分类、`test_cli` | verified |
 | CR-MAP-001 | `#line` SourceMap、诊断回映、调试前缀映射 | Unicode 文件名 `__FILE__`、二进制临时前缀检查 | verified-windows |
 | CR-PROJ-001 | `ProjectFile`、五种模板、结构化创建错误 | `test_project`、`test_session` 重复/非法项目回归、项目 CLI | verified |
-| CR-PROJ-002 | `ProjectBuildService`、保守依赖签名 | 多单元、零编译增量、clean 回归 | verified-with-boundary |
+| CR-PROJ-002 | `ProjectBuildService`、CompilerAdapter、保守依赖签名 | 多单元、零编译增量、链接/路径/锁错误分类、clean 回归 | verified-with-boundary |
 | CR-PROJ-003 | containment、reparse 检查、构建/注册表锁、JSON 限制 | 删除源、联接逃逸、Session 锁冲突、限制测试 | verified |
 | CR-REL-001 | 静态 CLI、确定性链接、bootstrap、CI YAML | 两次 Release 哈希、清除开发 PATH | verified-local |
 | CR-ARCH-001 | CMake 分层目标、路径 platform、任务/注册表/模板拆分 | `tools/check-architecture.cmake`、CTest architecture | verified-stage |

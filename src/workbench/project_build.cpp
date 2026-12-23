@@ -73,17 +73,40 @@ bool profile_for(
     return true;
 }
 
+ErrorCode path_failure_code(const std::string& error) {
+    if (error.find("project") != std::string::npos
+        || error.find("escape") != std::string::npos
+        || error.find("outside") != std::string::npos
+        || error.find("junction") != std::string::npos
+        || error.find("symbolic link") != std::string::npos) {
+        return ErrorCode::path_escape;
+    }
+    return ErrorCode::io_error;
+}
+
+void remember_target_failure(
+    ProjectBuildResult& result,
+    const TargetBuildResult& target) {
+    if (!target.success && result.error_code == ErrorCode::internal_error) {
+        result.error_code = target.error_code == ErrorCode::internal_error
+                                ? ErrorCode::build_failed
+                                : target.error_code;
+    }
+}
+
 }  // namespace
 
 ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request) {
     ProjectBuildResult result;
     ProjectFile project;
     if (!project.load_from_file(request.project_file, result.error_message)) {
+        result.error_code = ErrorCode::project_invalid;
         return result;
     }
     ProjectBuildLock build_lock;
     const Status lock_status = build_lock.acquire(project.root);
     if (!lock_status) {
+        result.error_code = lock_status.error().code;
         result.error_message = lock_status.error().message;
         return result;
     }
@@ -92,6 +115,7 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
     }
     ToolchainRegistry registry;
     if (!registry.load_from_file(request.toolchain_registry, result.error_message)) {
+        result.error_code = ErrorCode::toolchain_unavailable;
         return result;
     }
     const std::string toolchain_id = request.toolchain_id.empty()
@@ -100,11 +124,13 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
     const ToolchainDefinition* toolchain = registry.find(toolchain_id);
     if (toolchain == nullptr || !toolchain->enabled || !toolchain->probe.ready()
         || !toolchain->probe.gxx) {
+        result.error_code = ErrorCode::toolchain_unavailable;
         result.error_message = "project toolchain is missing, disabled or not ready";
         return result;
     }
     BuildProfile profile;
     if (!profile_for(*toolchain, request.configuration, profile, result.error_message)) {
+        result.error_code = ErrorCode::invalid_argument;
         return result;
     }
 
@@ -113,6 +139,7 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
     const std::filesystem::path build_root = project.root / ".crystal-build" / configuration_name;
     HeaderSignature headers;
     if (!scan_project_headers(project.root, headers, result.error_message)) {
+        result.error_code = ErrorCode::io_error;
         return result;
     }
     bool all_success = true;
@@ -128,7 +155,9 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
         const std::filesystem::path target_directory = build_root / target.name;
         const std::filesystem::path object_directory = target_directory / "obj";
         if (!platform::ensure_safe_directory(project.root, object_directory, target_result.error_message)) {
+            target_result.error_code = path_failure_code(target_result.error_message);
             all_success = false;
+            remember_target_failure(result, target_result);
             result.targets.push_back(std::move(target_result));
             continue;
         }
@@ -164,6 +193,9 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
             std::error_code source_error;
             if (source.empty()
                 || !std::filesystem::is_regular_file(source, source_error)) {
+                target_result.error_code = path_error.empty()
+                                               ? ErrorCode::not_found
+                                               : ErrorCode::path_escape;
                 target_result.error_message =
                     path_error.empty() ? "source file does not exist: " + source_relative
                                        : path_error;
@@ -171,10 +203,12 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
             }
             const long long timestamp = source_timestamp(source, target_result.error_message);
             if (!target_result.error_message.empty()) {
+                target_result.error_code = ErrorCode::io_error;
                 break;
             }
             FileContentSignature source_content;
             if (!file_content_signature(source, source_content, target_result.error_message)) {
+                target_result.error_code = ErrorCode::io_error;
                 break;
             }
             const std::filesystem::path object_name = object_file_name(index);
@@ -220,6 +254,9 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
                 const std::filesystem::path relative =
                     include_path.lexically_relative(source.parent_path());
                 if (!path_error.empty() || relative.empty() || !is_ascii(relative)) {
+                    target_result.error_code = path_error.empty()
+                                                   ? ErrorCode::unsupported
+                                                   : ErrorCode::path_escape;
                     target_result.error_message =
                         "unsupported include directory encoding: " + include;
                     break;
@@ -253,6 +290,9 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
                 target_result.diagnostics.end(),
                 compiled.diagnostics.begin(), compiled.diagnostics.end());
             if (!compiled.success) {
+                target_result.error_code = compiled.error_code == ErrorCode::internal_error
+                                               ? ErrorCode::build_failed
+                                               : compiled.error_code;
                 target_result.error_message = compiled.error_message.empty()
                                                 ? "unit compilation failed"
                                                 : compiled.error_message;
@@ -269,6 +309,7 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
 
         if (!target_result.error_message.empty()) {
             all_success = false;
+            remember_target_failure(result, target_result);
             result.targets.push_back(std::move(target_result));
             continue;
         }
@@ -319,6 +360,9 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
                 target_result.diagnostics.end(),
                 linked.diagnostics.begin(), linked.diagnostics.end());
             if (!linked.success) {
+                target_result.error_code = linked.error_code == ErrorCode::internal_error
+                                               ? ErrorCode::build_failed
+                                               : linked.error_code;
                 target_result.error_message = linked.error_message.empty()
                                                 ? "target link failed"
                                                 : linked.error_message;
@@ -351,6 +395,7 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
         if (!save_target_state(state_path, next_state, state_error)
             && target_result.success) {
             target_result.success = false;
+            target_result.error_code = ErrorCode::io_error;
             target_result.error_message = "cannot save build state: " + state_error;
             all_success = false;
         } else if (request.on_event) {
@@ -358,10 +403,14 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
                 TaskPhase::saving_state,
                 "saved state for " + target.name);
         }
+        remember_target_failure(result, target_result);
         result.targets.push_back(std::move(target_result));
     }
 
     result.success = all_success && !result.targets.empty();
+    if (!result.success && result.error_code == ErrorCode::internal_error) {
+        result.error_code = ErrorCode::build_failed;
+    }
     if (!result.success && result.error_message.empty()) {
         result.error_message = "one or more project targets failed";
     }

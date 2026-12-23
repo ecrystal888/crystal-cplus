@@ -14,6 +14,7 @@
 #endif
 
 using crystal::ide::BuildConfiguration;
+using crystal::ide::ErrorCode;
 using crystal::ide::ProgramRunner;
 using crystal::ide::ProjectBuildRequest;
 using crystal::ide::ProjectBuildService;
@@ -171,6 +172,8 @@ RP_TEST("project") {
     RP_REQUIRE(removed_project.save_to_file(removed_created.project_file, error));
     const auto removed_build = ProjectBuildService::build(request);
     RP_REQUIRE(!removed_build.success);
+    RP_REQUIRE(removed_build.error_code == ErrorCode::build_failed);
+    RP_REQUIRE(removed_build.targets[0].error_code == ErrorCode::build_failed);
     RP_REQUIRE(removed_build.targets[0].diagnostics.empty());
     RP_REQUIRE(removed_build.targets[0].standard_error.find("undefined reference")
                != std::string::npos);
@@ -193,6 +196,7 @@ RP_TEST("project") {
     const auto locked_build = ProjectBuildService::build(request);
     CloseHandle(lock_handle);
     RP_REQUIRE(!locked_build.success);
+    RP_REQUIRE(locked_build.error_code == ErrorCode::conflict);
     RP_REQUIRE(locked_build.error_message.find("already in progress") != std::string::npos);
 
     const std::filesystem::path outside = root / "outside";
@@ -238,6 +242,8 @@ RP_TEST("project") {
     request.project_file = junction_created.project_file;
     const auto junction_build = ProjectBuildService::build(request);
     RP_REQUIRE(!junction_build.success);
+    RP_REQUIRE(junction_build.error_code == ErrorCode::path_escape);
+    RP_REQUIRE(junction_build.targets[0].error_code == ErrorCode::path_escape);
     RP_REQUIRE(junction_build.targets[0].error_message.find("junction") != std::string::npos);
 
     const auto build_junction_created = crystal::ide::create_project_from_template(
@@ -254,6 +260,8 @@ RP_TEST("project") {
     request.project_file = build_junction_created.project_file;
     const auto object_junction_build = ProjectBuildService::build(request);
     RP_REQUIRE(!object_junction_build.success);
+    RP_REQUIRE(object_junction_build.error_code == ErrorCode::path_escape);
+    RP_REQUIRE(object_junction_build.targets[0].error_code == ErrorCode::path_escape);
     RP_REQUIRE(
         object_junction_build.targets[0].error_message.find("junction") != std::string::npos);
     RP_REQUIRE(!std::filesystem::exists(outside_objects / "unit-0.o"));
@@ -262,6 +270,10 @@ RP_TEST("project") {
         build_junction_created.project_file, clean_error));
     RP_REQUIRE(clean_error.find("junction") != std::string::npos
                || clean_error.find("symbolic link") != std::string::npos);
+    const auto clean_status =
+        ProjectBuildService::clean_status(build_junction_created.project_file);
+    RP_REQUIRE(!clean_status.has_value());
+    RP_REQUIRE(clean_status.error().code == ErrorCode::path_escape);
 #endif
 
     const std::filesystem::path invalid_directory = projects / "invalid";

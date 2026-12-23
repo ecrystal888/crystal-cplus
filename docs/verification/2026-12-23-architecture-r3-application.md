@@ -2,7 +2,7 @@
 
 - Debug CTest：9/9 通过
 - Release CTest：9/9 通过
-- Release 两次清洁构建 SHA-256：`1D33089942B9E2F854C4B0BDEEDFF36F42DB68C96589891627F1B55EF82CA18F`
+- Release 两次清洁构建 SHA-256：`CB5018C6BC5EB0E9094C6C087F8187A039AC52E67D255F70F8862B2EFBC1A7AC`
 
 ## 新增应用层目标
 
@@ -36,6 +36,7 @@
 - 新增稳定 ErrorCode：参数、未找到、冲突、路径逃逸、IO、启动失败、超时、取消、构建、项目、工具链和内部错误。
 - 新应用 API 使用 `Result<T>`/`Status`（`std::expected`）；旧 bool/error_message API 保持兼容。
 - `ProjectCreationResult` 增加稳定 `ErrorCode`；项目创建、清理和构建锁内部统一返回 `Status`，区分参数错误、冲突、路径越界与 IO。
+- `BuildResult`、`LinkResult`、`TargetBuildResult` 和 `ProjectBuildResult` 增加稳定 `ErrorCode`，保留原布尔值与错误文本；项目构建传播编译/链接的具体分类。
 - `TaskStatus`、`TaskPhase`、`TaskKind`、`TaskEvent`、`TaskSnapshot` 为 GUI/CLI 共享合同。
 
 ## CompilerAdapter 边界
@@ -51,6 +52,8 @@
 - session 测试覆盖重复项目 `conflict`、非法项目名 `invalid_argument`、项目清理锁冲突和清理成功后的目录删除。
 - task 测试覆盖 RunTask 成功输出、TaskScheduler 调度、任务类型快照以及运行中取消。
 - compiler 测试覆盖目标编译参数计划，以及 executable、GUI、static library、shared library 四类产物的适配器链接。
+- compiler/task 测试覆盖参数错误、启动失败、编译失败、超时、取消、链接失败和缺失归档器分类；取消/超时立即返回，不再被“未产出文件”覆盖。
+- project 测试覆盖构建锁 `conflict`、路径逃逸 `path_escape`、链接失败 `build_failed` 及目标级错误传播。
 - 全部旧 process/toolchain/compiler/CLI/task/project/architecture 测试保持通过。
 - CLI 的 build、compile-run 和 project build 已迁移到 WorkbenchSession/TaskScheduler；这些命令现在通过任务 ID 等待并读取结果。
 - CLI 的 run 已通过 WorkbenchSession/RunTask 调度，工具链注册表管理已全部通过 WorkbenchSession；外部文本、输出顺序和退出码保持兼容。
@@ -62,7 +65,7 @@
 
 ## 当前边界
 
-- `ProjectBuildResult` 与 `TargetBuildResult` 仍以 bool/error_message 为主并保留原始工具输出；后续继续增加稳定错误分类而不破坏现有字段。
+- `CompileAndRunResult`、`ProcessResult`、`ToolchainInfo` 与部分工具链注册表文本错误仍以旧 DTO 为主；新字段已保留原始工具输出，后续继续补稳定分类。
 - 固定 worker pool 已替代每任务 worker+monitor 结构；scheduler 销毁时取消活动/等待任务并停止 worker。
 - 项目事件已包含 target、unit、cached/compiled、link、state saved 和 target completed 信息；单文件构建阶段仍较粗。
 - project.cpp 已拆为 `project_json` 121 行、`project_model` 233 行、`project_templates` 163 行、`project_state` 192 行、`project_workspace` 40 行、`project_build_task` 69 行、`project_build` 397 行；公共 project.hpp 保持兼容。

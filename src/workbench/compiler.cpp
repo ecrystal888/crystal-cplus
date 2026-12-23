@@ -186,34 +186,41 @@ BuildResult CompilerService::build(const BuildRequest& request) {
     BuildResult result;
     std::error_code filesystem_error;
     if (!std::filesystem::is_regular_file(request.source, filesystem_error)) {
+        result.error_code = ErrorCode::not_found;
         result.error_message = "source file does not exist: " + request.source.string();
         return result;
     }
     if (request.output.empty()) {
+        result.error_code = ErrorCode::invalid_argument;
         result.error_message = "output path is empty";
         return result;
     }
     const std::filesystem::path source = std::filesystem::absolute(request.source, filesystem_error);
     if (filesystem_error) {
+        result.error_code = ErrorCode::io_error;
         result.error_message = "cannot resolve source path: " + filesystem_error.message();
         return result;
     }
     const std::filesystem::path output = std::filesystem::absolute(request.output, filesystem_error);
     if (filesystem_error) {
+        result.error_code = ErrorCode::io_error;
         result.error_message = "cannot resolve output path: " + filesystem_error.message();
         return result;
     }
     bool same_file = false;
     std::string identity_error;
     if (!paths_are_same(source, output, same_file, identity_error)) {
+        result.error_code = ErrorCode::io_error;
         result.error_message = identity_error;
         return result;
     }
     if (same_file) {
+        result.error_code = ErrorCode::invalid_argument;
         result.error_message = "output path must not refer to the source file";
         return result;
     }
     if (std::filesystem::is_directory(output, filesystem_error)) {
+        result.error_code = ErrorCode::invalid_argument;
         result.error_message = "output path refers to a directory";
         return result;
     }
@@ -221,6 +228,7 @@ BuildResult CompilerService::build(const BuildRequest& request) {
         std::filesystem::create_directories(output.parent_path(), filesystem_error);
     }
     if (filesystem_error) {
+        result.error_code = ErrorCode::io_error;
         result.error_message = "cannot create output directory: "
                              + filesystem_error.message();
         return result;
@@ -229,6 +237,7 @@ BuildResult CompilerService::build(const BuildRequest& request) {
     std::string staging_error;
     const std::filesystem::path staging_root = create_staging_directory(staging_error);
     if (staging_root.empty()) {
+        result.error_code = ErrorCode::io_error;
         result.error_message = staging_error;
         return result;
     }
@@ -245,6 +254,9 @@ BuildResult CompilerService::build(const BuildRequest& request) {
     std::string staging_message;
     if (direct_ascii_source) {
         if (!validate_source_size(source, staging_message)) {
+            result.error_code = staging_message.find("64 MiB") != std::string::npos
+                                    ? ErrorCode::invalid_argument
+                                    : ErrorCode::io_error;
             result.error_message = staging_message;
             return result;
         }
@@ -253,6 +265,9 @@ BuildResult CompilerService::build(const BuildRequest& request) {
                    staging_source,
                    logical_filename,
                    staging_message)) {
+        result.error_code = staging_message.find("64 MiB") != std::string::npos
+                                ? ErrorCode::invalid_argument
+                                : ErrorCode::io_error;
         result.error_message = staging_message;
         return result;
     }
@@ -343,6 +358,7 @@ BuildResult CompilerService::build(const BuildRequest& request) {
     process_request.timeout_milliseconds = request.timeout_milliseconds;
     result.process = ProcessRunner::run(process_request);
     if (!result.process.started) {
+        result.error_code = ErrorCode::process_launch_failed;
         result.error_message = result.process.error_message.empty()
                                  ? "compiler process did not start"
                                  : result.process.error_message;
@@ -364,19 +380,26 @@ BuildResult CompilerService::build(const BuildRequest& request) {
     }
     map_relative_diagnostics(result.diagnostics, compiler_working_directory);
     if (result.process.termination_reason == ProcessTerminationReason::cancelled) {
+        result.error_code = ErrorCode::cancelled;
         result.error_message = "compiler cancelled";
+        return result;
     } else if (result.process.timed_out) {
+        result.error_code = ErrorCode::process_timeout;
         result.error_message = "compiler timed out";
+        return result;
     } else if (result.process.exit_code != 0) {
+        result.error_code = ErrorCode::build_failed;
         result.error_message = "compiler exited with code "
                              + std::to_string(result.process.exit_code);
         return result;
     }
     if (!std::filesystem::is_regular_file(staging_output)) {
+        result.error_code = ErrorCode::build_failed;
         result.error_message = "compiler succeeded without producing an output file";
         return result;
     }
     if (!move_output(staging_output, output)) {
+        result.error_code = ErrorCode::io_error;
         result.error_message = "cannot publish compiler output to the requested path";
         return result;
     }
@@ -402,6 +425,7 @@ std::vector<std::string> CompilerService::target_compile_arguments(
 LinkResult CompilerService::link(const LinkRequest& request) {
     LinkResult result;
     if (request.output_name.empty()) {
+        result.error_code = ErrorCode::invalid_argument;
         result.error_message = "link output name is empty";
         return result;
     }
@@ -410,6 +434,7 @@ LinkResult CompilerService::link(const LinkRequest& request) {
     if (request.output_kind == LinkOutputKind::static_library) {
         const std::filesystem::path archiver = request.toolchain_root / "bin" / "ar.exe";
         if (!std::filesystem::is_regular_file(archiver)) {
+            result.error_code = ErrorCode::toolchain_unavailable;
             result.error_message = "toolchain ar.exe is missing";
             return result;
         }
@@ -448,6 +473,15 @@ LinkResult CompilerService::link(const LinkRequest& request) {
         || result.process.termination_reason != ProcessTerminationReason::exited
         || result.process.exit_code != 0
         || !std::filesystem::is_regular_file(output_path)) {
+        if (!result.process.started) {
+            result.error_code = ErrorCode::process_launch_failed;
+        } else if (result.process.termination_reason == ProcessTerminationReason::cancelled) {
+            result.error_code = ErrorCode::cancelled;
+        } else if (result.process.timed_out) {
+            result.error_code = ErrorCode::process_timeout;
+        } else {
+            result.error_code = ErrorCode::build_failed;
+        }
         result.error_message = result.process.error_message.empty()
                                    ? "target link failed"
                                    : result.process.error_message;

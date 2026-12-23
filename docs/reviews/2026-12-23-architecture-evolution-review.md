@@ -133,3 +133,5 @@ R3 项目工作流收口补充：新增 WorkbenchSession 的项目创建/读取/
 R3 注册表并发补强：工具链写操作加入跨进程文件锁，保存临时名改用系统随机源；当前项目查询改为持锁副本。独占锁回归证明冲突稳定映射为 ErrorCode::conflict，并修复了错误构造中移动先于比较的求值顺序缺陷。Debug/Release 9/9，Release 两次清洁构建 SHA-256 均为 `0C331F7559553F8E0CBEC961F444132438552EAD469CEA3206FBDF65D070EB3B`。
 
 R3 错误模型补充：ProjectCreationResult 增加 ErrorCode，构建锁和安全清理迁到 Status；重复项目、非法参数、项目锁冲突与 IO/路径越界现在具有稳定分类。Debug/Release 9/9，Release 两次清洁构建 SHA-256 均为 `1D33089942B9E2F854C4B0BDEEDFF36F42DB68C96589891627F1B55EF82CA18F`。
+
+R3 构建错误传播补充：BuildResult、LinkResult、TargetBuildResult、ProjectBuildResult 增加 ErrorCode 并在项目目标间传播；新增超时/取消/启动/链接/路径/冲突分类回归，同时修复取消和超时被无产物检查覆盖的错误。Debug/Release 9/9，Release 两次清洁构建 SHA-256 均为 `CB5018C6BC5EB0E9094C6C087F8187A039AC52E67D255F70F8862B2EFBC1A7AC`。
