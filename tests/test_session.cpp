@@ -11,6 +11,7 @@
 #include <fstream>
 #include <string>
 #include <thread>
+#include <vector>
 
 using crystal::ide::Error;
 using crystal::ide::ErrorCode;
@@ -20,8 +21,10 @@ using crystal::ide::TaskEvent;
 using crystal::ide::TaskKind;
 using crystal::ide::TaskScheduler;
 using crystal::ide::TaskStatus;
+using crystal::ide::ToolchainRegistration;
 using crystal::ide::ToolchainRegistry;
 using crystal::ide::ToolchainSource;
+using crystal::ide::ToolchainUpdate;
 using crystal::ide::WorkbenchSession;
 
 namespace {
@@ -83,6 +86,54 @@ RP_TEST("session") {
     const auto toolchains = session.reload_toolchains();
     RP_REQUIRE(toolchains.has_value());
     RP_REQUIRE_EQ(toolchains->size(), std::size_t{1});
+
+    const auto initial_catalog = session.toolchain_catalog();
+    RP_REQUIRE(initial_catalog.has_value());
+    RP_REQUIRE_EQ(initial_catalog->default_toolchain_id, std::string("mingw"));
+
+    ToolchainRegistration registration;
+    registration.id = "local";
+    registration.name = "Local";
+    registration.root = std::filesystem::path(CRYSTAL_TEST_MINGW_ROOT);
+    registration.source = ToolchainSource::user;
+    registration.debug_arguments = {"-g1"};
+    RP_REQUIRE(session.add_toolchain(std::move(registration)).has_value());
+
+    ToolchainUpdate update;
+    update.id = "local";
+    update.name = std::string("Local Updated");
+    update.release_arguments = {"-O1"};
+    RP_REQUIRE(session.update_toolchain(std::move(update)).has_value());
+    RP_REQUIRE(session.select_default_toolchain("local").has_value());
+    RP_REQUIRE(session.set_toolchain_enabled("mingw", false).has_value());
+    RP_REQUIRE(session.set_toolchain_enabled("mingw", true).has_value());
+    RP_REQUIRE(session.reprobe_toolchain("local").has_value());
+
+    const auto updated_catalog = session.toolchain_catalog();
+    RP_REQUIRE(updated_catalog.has_value());
+    RP_REQUIRE_EQ(updated_catalog->toolchains.size(), std::size_t{2});
+    RP_REQUIRE_EQ(updated_catalog->default_toolchain_id, std::string("local"));
+    const auto local = std::find_if(
+        updated_catalog->toolchains.begin(), updated_catalog->toolchains.end(),
+        [](const auto& definition) { return definition.id == "local"; });
+    RP_REQUIRE(local != updated_catalog->toolchains.end());
+    RP_REQUIRE_EQ(local->name, std::string("Local Updated"));
+    RP_REQUIRE_EQ(local->profiles[0].compiler_arguments.size(), std::size_t{1});
+    RP_REQUIRE_EQ(local->profiles[0].compiler_arguments[0], std::string("-g1"));
+    RP_REQUIRE_EQ(local->profiles[1].compiler_arguments.size(), std::size_t{1});
+    RP_REQUIRE_EQ(local->profiles[1].compiler_arguments[0], std::string("-O1"));
+
+    const auto protected_bundle = session.remove_toolchain("mingw");
+    RP_REQUIRE(!protected_bundle.has_value());
+    RP_REQUIRE(protected_bundle.error().code == ErrorCode::conflict);
+    const auto empty_discovery = session.discover_toolchains(
+        std::vector<std::filesystem::path>{root / "empty-bin"});
+    RP_REQUIRE(empty_discovery.has_value());
+    RP_REQUIRE_EQ(*empty_discovery, std::size_t{0});
+    RP_REQUIRE(session.remove_toolchain("local").has_value());
+    const auto restored_catalog = session.toolchain_catalog();
+    RP_REQUIRE(restored_catalog.has_value());
+    RP_REQUIRE_EQ(restored_catalog->default_toolchain_id, std::string("mingw"));
 
     const auto created = crystal::ide::create_project_from_template(
         "console-c",

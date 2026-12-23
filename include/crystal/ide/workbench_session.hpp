@@ -8,16 +8,49 @@
 #include <filesystem>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
 namespace crystal::ide {
+
+struct ToolchainCatalogSnapshot {
+    std::vector<ToolchainDefinition> toolchains;
+    std::string default_toolchain_id;
+};
+
+struct ToolchainRegistration {
+    std::string id;
+    std::string name;
+    std::filesystem::path root;
+    ToolchainSource source{ToolchainSource::user};
+    bool replace_existing{false};
+    std::vector<std::string> debug_arguments;
+    std::vector<std::string> release_arguments;
+};
+
+struct ToolchainUpdate {
+    std::string id;
+    std::optional<std::string> name;
+    std::optional<std::filesystem::path> root;
+    std::vector<std::string> debug_arguments;
+    std::vector<std::string> release_arguments;
+};
 
 class WorkbenchSession final {
 public:
     explicit WorkbenchSession(std::filesystem::path toolchain_registry_path);
 
     [[nodiscard]] Result<std::vector<ToolchainDefinition>> reload_toolchains();
+    [[nodiscard]] Result<ToolchainCatalogSnapshot> toolchain_catalog();
+    [[nodiscard]] Status add_toolchain(ToolchainRegistration registration);
+    [[nodiscard]] Status update_toolchain(ToolchainUpdate update);
+    [[nodiscard]] Status remove_toolchain(const std::string& id);
+    [[nodiscard]] Status set_toolchain_enabled(const std::string& id, bool enabled);
+    [[nodiscard]] Status select_default_toolchain(const std::string& id);
+    [[nodiscard]] Status reprobe_toolchain(const std::string& id);
+    [[nodiscard]] Result<std::size_t> discover_toolchains(
+        std::span<const std::filesystem::path> search_paths);
     [[nodiscard]] Result<ProjectFile> open_project(std::filesystem::path project_file);
     [[nodiscard]] const std::optional<std::filesystem::path>& current_project() const noexcept;
     [[nodiscard]] Result<BuildRequest> configure_file_build(
@@ -30,6 +63,9 @@ public:
     [[nodiscard]] TaskSubmission<CompileAndRunTask> compile_and_run(
         CompileAndRunRequest request,
         std::string label = "compile and run");
+    [[nodiscard]] TaskSubmission<RunTask> run_program(
+        RunRequest request,
+        std::string label = "run");
     [[nodiscard]] Result<TaskSubmission<ProjectBuildTask>> build_current_project(
         std::string toolchain_id = {},
         BuildConfiguration configuration = BuildConfiguration::release,
@@ -42,6 +78,7 @@ private:
     std::filesystem::path toolchain_registry_path_;
     std::optional<std::filesystem::path> current_project_;
     mutable std::mutex mutex_;
+    mutable std::mutex registry_mutex_;
     TaskScheduler scheduler_;
 };
 

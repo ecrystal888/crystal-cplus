@@ -185,4 +185,66 @@ CompileAndRunResult CompileAndRunTask::wait_scheduled() {
     return impl_->operation.wait_scheduled();
 }
 
+struct RunTask::Impl final {
+    explicit Impl(RunRequest request)
+        : operation([request = std::move(request)](std::stop_token token) mutable {
+              request.stop_token = token;
+              detail::AsyncOutcome<ProcessResult> outcome;
+              try {
+                  outcome.result = ProgramRunner::run(request);
+                  outcome.cancelled = token.stop_requested()
+                                   || outcome.result.termination_reason
+                                          == ProcessTerminationReason::cancelled;
+                  outcome.succeeded = outcome.result.started
+                                   && outcome.result.termination_reason
+                                          == ProcessTerminationReason::exited
+                                   && outcome.result.exit_code == 0;
+              } catch (const std::exception& error) {
+                  outcome.result.error_message =
+                      std::string("run task failed: ") + error.what();
+                  outcome.succeeded = false;
+              }
+              return outcome;
+          }) {}
+
+    detail::AsyncOperation<ProcessResult> operation;
+};
+
+RunTask::RunTask(RunRequest request)
+    : impl_(std::make_shared<Impl>(std::move(request))) {}
+
+RunTask::~RunTask() = default;
+
+bool RunTask::start() {
+    return impl_->operation.start();
+}
+
+bool RunTask::execute_inline() {
+    return impl_->operation.execute_inline();
+}
+
+void RunTask::cancel() {
+    impl_->operation.cancel();
+}
+
+TaskStatus RunTask::status() const {
+    return impl_->operation.status();
+}
+
+bool RunTask::finished() const {
+    return impl_->operation.finished();
+}
+
+std::optional<ProcessResult> RunTask::result() const {
+    return impl_->operation.result();
+}
+
+ProcessResult RunTask::wait() {
+    return impl_->operation.wait();
+}
+
+ProcessResult RunTask::wait_scheduled() {
+    return impl_->operation.wait_scheduled();
+}
+
 }  // namespace crystal::ide

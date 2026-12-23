@@ -129,4 +129,25 @@ private:
     std::shared_ptr<Impl> impl_;
 };
 
+class RunTask final {
+public:
+    explicit RunTask(RunRequest request);
+    ~RunTask();
+    RunTask(const RunTask&) = delete;
+    RunTask& operator=(const RunTask&) = delete;
+
+    bool start();
+    bool execute_inline();
+    void cancel();
+    [[nodiscard]] TaskStatus status() const;
+    [[nodiscard]] bool finished() const;
+    [[nodiscard]] std::optional<ProcessResult> result() const;
+    [[nodiscard]] ProcessResult wait();
+    [[nodiscard]] ProcessResult wait_scheduled();
+
+private:
+    struct Impl;
+    std::shared_ptr<Impl> impl_;
+};
+
 }  // namespace crystal::ide

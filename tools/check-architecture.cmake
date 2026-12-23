@@ -52,14 +52,24 @@ check_forbidden_include(
 )
 
 foreach(portable_file IN ITEMS
+    src/workbench/diagnostics.cpp
     src/workbench/compiler.cpp
     src/workbench/compiler_tasks.cpp
+    src/workbench/task_scheduler.cpp
     src/workbench/toolchain.cpp
     src/workbench/toolchain_registry.cpp
     src/workbench/project_build.cpp
     src/workbench/project_model.cpp
+    src/workbench/project_json.cpp
+    src/workbench/project_state.cpp
+    src/workbench/workbench_session.cpp
+    src/workbench/workbench_toolchains.cpp
+    src/cli/build_commands.cpp
+    src/cli/command_support.cpp
     src/cli/main.cpp
     src/cli/commands.cpp
+    src/cli/project_commands.cpp
+    src/cli/toolchain_commands.cpp
 )
     file(READ "${CRYSTAL_SOURCE_ROOT}/${portable_file}" portable_text)
     string(FIND "${portable_text}" "#include <windows.h>" windows_position)

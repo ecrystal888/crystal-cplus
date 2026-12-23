@@ -37,6 +37,7 @@ flowchart TB
     CLI[crystal-cpp-ide]
     TEST[workbench-tests]
     IF[crystal_workbench INTERFACE]
+    APP[crystal_application]
     PROJECT[crystal_project]
     COMPILER[crystal_compiler]
     TOOLCHAIN[crystal_toolchain]
@@ -44,10 +45,11 @@ flowchart TB
 
     CLI --> IF
     TEST --> IF
-    IF --> PROJECT
-    IF --> COMPILER
-    IF --> TOOLCHAIN
-    IF --> PLATFORM
+    IF --> APP
+    APP --> PROJECT
+    APP --> COMPILER
+    APP --> TOOLCHAIN
+    APP --> PLATFORM
     PROJECT --> COMPILER
     PROJECT --> TOOLCHAIN
     PROJECT --> PLATFORM
@@ -74,6 +76,7 @@ flowchart TB
 - `WorkbenchSession` 成为 CLI/GUI 共同入口，保存当前项目、工具链和任务快照。
 - `TaskScheduler` 驱动 `TaskHandle<T>`、`TaskEvent`、phase、进度、取消和错误。
 - 通用 `AsyncOperation<T>` 消除 BuildTask/CompileAndRunTask 重复；新增 ProjectBuildTask。
+- 通用任务协议继续覆盖 RunTask；单程序运行、工具链注册表管理和项目构建由同一 Session/Scheduler 调度。
 - 新 API 使用稳定 ErrorCode/`std::expected<T, Error>`。
 
 ### R4 GUI/Debug
@@ -118,3 +121,5 @@ R3 事件补充：项目构建已发出准备、目标、单元编译/缓存、�
 R2 项目拆补充：project.cpp 已拆为 project_json、project_model、project_templates、project_build，最大文件从 1004 行降至 676 行。固定 worker pool、细粒度事件和 CLI Session 调度保持通过；Release 哈希 `641DCA094DB0D53C063A14879F3A471280E2360C2C5E1AF72C96C1C686653197` 可复现。
 
 R3 状态拆补充：构建状态签名与持久化已从 project_build 抽至 project_state，project_build 从 676 行降至 498 行，project_state 为 193 行；增量缓存、头文件变换、超大状态恢复和构建锁回归保持通过。Debug/Release 9/9，Release 两次清洁构建 SHA-256 均为 `DDCFC41294A96B662DDBA4697672FE56FAAFDC63BCDAA1DB8DCB3AD22195BE93`。
+
+R3 运行与注册表收口补充：新增 RunTask、TaskScheduler::schedule_run 和 WorkbenchSession::run_program；工具链目录、增删改、启停、默认选择、重探测和 PATH 发现全部通过 WorkbenchSession。CLI 拆为 dispatcher/support/toolchain/build-run/project 五部分，最大文件 318 行。并发运行 Debug/Release 测试时发现句柄探针的句柄槽复用假阳性，已改为验证对象可执行事件操作。Debug/Release 9/9，Release 两次清洁构建 SHA-256 均为 `6E2FF170AECA442CCE90B2452A7185FB95D72AE5D98E94C053A7CB030893FB0C`。

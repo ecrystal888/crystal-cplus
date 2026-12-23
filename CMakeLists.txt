@@ -70,6 +70,7 @@ target_include_directories(crystal_project PRIVATE
 add_library(crystal_application STATIC
     src/workbench/task_scheduler.cpp
     src/workbench/workbench_session.cpp
+    src/workbench/workbench_toolchains.cpp
 )
 crystal_public_library(crystal_application)
 target_link_libraries(crystal_application PUBLIC
@@ -124,8 +125,12 @@ foreach(crystal_library IN ITEMS
 endforeach()
 
 add_executable(crystal-cpp-ide
+    src/cli/build_commands.cpp
+    src/cli/command_support.cpp
     src/cli/commands.cpp
     src/cli/main.cpp
+    src/cli/project_commands.cpp
+    src/cli/toolchain_commands.cpp
 )
 target_link_libraries(crystal-cpp-ide PRIVATE crystal_workbench)
 target_compile_definitions(crystal-cpp-ide PRIVATE

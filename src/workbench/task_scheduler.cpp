@@ -213,6 +213,21 @@ TaskSubmission<ProjectBuildTask> TaskScheduler::schedule_project_build(
     return {id, std::move(task)};
 }
 
+TaskSubmission<RunTask> TaskScheduler::schedule_run(
+    RunRequest request,
+    std::string label) {
+    auto task = std::make_shared<RunTask>(std::move(request));
+    TaskId id = 0;
+    {
+        const std::lock_guard lock(state_->mutex);
+        id = state_->next_id++;
+        state_->entries[id] = std::make_shared<TaskEntry<RunTask>>(
+            task, TaskKind::run, label);
+    }
+    enqueue_task(state_, task, id, std::move(label), TaskPhase::running);
+    return {id, std::move(task)};
+}
+
 bool TaskScheduler::cancel(TaskId id) {
     std::shared_ptr<TaskEntryBase> entry;
     {

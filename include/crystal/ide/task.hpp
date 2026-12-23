@@ -27,6 +27,7 @@ enum class TaskPhase {
 enum class TaskKind {
     build,
     compile_and_run,
+    run,
     project_build,
 };
 

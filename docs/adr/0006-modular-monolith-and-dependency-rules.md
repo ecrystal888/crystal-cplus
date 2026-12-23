@@ -12,15 +12,16 @@ Crystal 采用 Windows 优先的模块化单体与轻量 Ports & Adapters，不�
 
 ```text
 crystal_workbench (INTERFACE composition facade)
-├── crystal_project
-│   ├── crystal_compiler
-│   │   └── crystal_platform
-│   ├── crystal_toolchain
-│   │   └── crystal_platform
-│   └── crystal_platform
-├── crystal_toolchain
-├── crystal_compiler
-└── crystal_platform
+└── crystal_application
+    ├── crystal_project
+    │   ├── crystal_compiler
+    │   │   └── crystal_platform
+    │   ├── crystal_toolchain
+    │   │   └── crystal_platform
+    │   └── crystal_platform
+    ├── crystal_toolchain
+    ├── crystal_compiler
+    └── crystal_platform
 ```
 
 依赖只能向下：
@@ -29,6 +30,7 @@ crystal_workbench (INTERFACE composition facade)
 - `crystal_compiler` 不得依赖 toolchain 或 project。
 - `crystal_toolchain` 不得依赖 compiler 或 project。
 - `crystal_project` 不得依赖 composition facade、CLI 或测试。
+- `crystal_application` 只能依赖 project/toolchain/compiler/platform，不得依赖 composition facade、CLI 或测试。
 - CLI、未来 GUI 和测试通过明确的 composition target 装配具体实现。
 
 `tools/check-architecture.cmake` 通过 CTest `architecture` 执行源文件 include 和目标链接方向检查。`workbench_core` 单体目标不得恢复。
@@ -43,7 +45,7 @@ crystal_workbench (INTERFACE composition facade)
 - `nlohmann/json` 只作为 toolchain/project 目标的私有构建依赖。
 - `bcrypt` 只由 compiler adapter 私有链接；`kernel32` 和线程由 platform 暴露。
 - R1：文件身份、原子替换、安全目录、重解析点、树扫描、随机临时目录、跨进程锁和路径编码已收口到 `crystal_platform`；业务源码不再包含 `<windows.h>`。
-- R2：CLI main 缩为入口，业务命令移到 `commands.cpp`；compiler、toolchain、project 的主要职责继续拆分。
+- R2：CLI main 缩为入口，命令按 toolchain、build/run、project 和公共支持拆分；compiler、toolchain、project 的主要职责继续拆分。
 - R3 基础：统一 `TaskStatus/TaskPhase`、`AsyncOperation<Result>`、`std::stop_token` 和 `ProjectBuildTask`；Build/CompileRun/ProjectBuild 不再各自实现线程状态机。
 - R3 应用层：新增 `crystal_application`、`TaskScheduler`、`WorkbenchSession`、TaskId/Event/Snapshot 和 `std::expected<T, Error>`；GUI/CLI 共享入口已建立。
 - CLI 的 build、compile-run、project build 已通过 WorkbenchSession 调度；工具链 profile 解析已从展示层移入 Session。
@@ -52,12 +54,13 @@ crystal_workbench (INTERFACE composition facade)
 - ProjectBuildService 通过 TaskPhase 事件报告准备、目标、单元编译/缓存、链接、状态保存和目标完成；Scheduler 自动注入 TaskId。
 - `project.cpp` 已拆为 JSON storage、ProjectModel、ProjectTemplates 和 ProjectBuild 四个实现文件，公共 API 不变。
 - `project_state` 从项目构建实现中独立，集中管理头文件/源文件签名、时间戳扫描和构建状态持久化；`project_build` 只保留工作区保护、构建编排和任务包装。
+- `RunTask` 加入统一任务协议；单程序运行和工具链注册表增删改、启停、默认选择、重探测、发现均通过 `WorkbenchSession`，展示层不再直接持有注册表或进程执行器。
 
 ## 后续阶段
 
 - R1 平台收口已完成；后续只允许 platform adapter 增加 Win32 调用。
-- **R2 文件拆分**：继续拆 project build/state/security、CLI commands 和 toolchain JSON store；目标主要实现文件控制在约 300—400 行。
-- **R3 应用层**：引入 `WorkbenchSession`、统一 `TaskScheduler/TaskHandle<T>/TaskEvent`、项目异步任务和 `std::stop_token`；新公共失败接口采用稳定 ErrorCode 或 `std::expected<T, Error>`。
+- **R2 文件拆分**：继续拆 project workspace guard、project build executor 与 toolchain JSON store；目标主要实现文件控制在约 300—400 行。
+- **R3 应用层**：继续把项目管理工作流、编译阶段事件和旧 DTO 错误迁移到稳定 ErrorCode/`std::expected<T, Error>`。
 - **R4 表现层**：Qt GUI 只依赖 application contracts；GDB/MI 作为独立 debug adapter 复用进程端口。
 
 ## 禁止事项

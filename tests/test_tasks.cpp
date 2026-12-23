@@ -1,6 +1,7 @@
 #include "test.hpp"
 
 #include "crystal/ide/compiler.hpp"
+#include "crystal/ide/task_scheduler.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -19,6 +20,11 @@ using crystal::ide::CompileAndRunRequest;
 using crystal::ide::CompileAndRunService;
 using crystal::ide::CompileAndRunTask;
 using crystal::ide::ProcessTerminationReason;
+using crystal::ide::RunRequest;
+using crystal::ide::RunTask;
+using crystal::ide::TaskKind;
+using crystal::ide::TaskScheduler;
+using crystal::ide::TaskStatus;
 
 namespace {
 
@@ -61,6 +67,29 @@ RP_TEST("task") {
     RP_REQUIRE(build_task.status() == BuildTaskStatus::succeeded);
     RP_REQUIRE(build_result.success);
 
+    RunTask run_task(RunRequest{.executable = executable});
+    RP_REQUIRE(run_task.status() == TaskStatus::pending);
+    RP_REQUIRE(run_task.start());
+    const auto run_result = run_task.wait();
+    RP_REQUIRE(run_task.status() == TaskStatus::succeeded);
+    RP_REQUIRE(run_result.started);
+    RP_REQUIRE_EQ(run_result.exit_code, 0);
+    RP_REQUIRE_EQ(run_result.standard_output, std::string("async build output"));
+
+    TaskScheduler run_scheduler(1);
+    const auto scheduled_run =
+        run_scheduler.schedule_run(RunRequest{.executable = executable}, "scheduled run");
+    RP_REQUIRE(run_scheduler.wait(scheduled_run.id) == TaskStatus::succeeded);
+    const auto scheduled_run_result = scheduled_run.task->result();
+    RP_REQUIRE(scheduled_run_result.has_value());
+    RP_REQUIRE_EQ(
+        scheduled_run_result->standard_output,
+        std::string("async build output"));
+    const auto run_snapshots = run_scheduler.tasks();
+    RP_REQUIRE_EQ(run_snapshots.size(), std::size_t{1});
+    RP_REQUIRE(run_snapshots[0].kind == TaskKind::run);
+    RP_REQUIRE_EQ(run_snapshots[0].status, TaskStatus::succeeded);
+
     const std::filesystem::path atomic_output = directory / "atomic.exe";
     const std::filesystem::path side_effect = directory / "side-effect.txt";
     write_file(
@@ -100,6 +129,22 @@ RP_TEST("task") {
     RP_REQUIRE(
         slow_result.process.termination_reason == ProcessTerminationReason::cancelled);
     RP_REQUIRE(build_cancel_elapsed < std::chrono::seconds(2));
+
+    RunTask cancelled_program(RunRequest{
+        .executable = std::filesystem::path(CRYSTAL_TEST_SLOW_PROBE),
+        .timeout_milliseconds = 60U * 1000U,
+    });
+    RP_REQUIRE(cancelled_program.start());
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    const auto run_task_cancel_started = std::chrono::steady_clock::now();
+    cancelled_program.cancel();
+    const auto cancelled_program_result = cancelled_program.wait();
+    const auto run_task_cancel_elapsed =
+        std::chrono::steady_clock::now() - run_task_cancel_started;
+    RP_REQUIRE(cancelled_program.status() == TaskStatus::cancelled);
+    RP_REQUIRE(
+        cancelled_program_result.termination_reason == ProcessTerminationReason::cancelled);
+    RP_REQUIRE(run_task_cancel_elapsed < std::chrono::seconds(2));
 
     const std::filesystem::path sleeping_source = directory / "sleeping.cpp";
     const std::filesystem::path sleeping_output = directory / "sleeping.exe";

@@ -28,6 +28,9 @@ public:
     [[nodiscard]] TaskSubmission<CompileAndRunTask> schedule_compile_and_run(
         CompileAndRunRequest request,
         std::string label = "compile and run");
+    [[nodiscard]] TaskSubmission<RunTask> schedule_run(
+        RunRequest request,
+        std::string label = "run");
     [[nodiscard]] TaskSubmission<ProjectBuildTask> schedule_project_build(
         ProjectBuildRequest request,
         std::string label = "project build");
