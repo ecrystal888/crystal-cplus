@@ -30,8 +30,11 @@ bool wait_for_terminal_event(
     std::uint64_t task_id,
     TaskEvent& event) {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    std::string observed;
     while (std::chrono::steady_clock::now() < deadline) {
         for (const TaskEvent& candidate : scheduler.drain_events()) {
+            observed += std::to_string(candidate.task_id) + ":"
+                      + std::to_string(static_cast<int>(candidate.status)) + ",";
             if (candidate.task_id == task_id && candidate.status != TaskStatus::running) {
                 event = candidate;
                 return true;
@@ -39,7 +42,7 @@ bool wait_for_terminal_event(
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
     }
-    return false;
+    throw std::runtime_error("terminal event timeout; observed=" + observed);
 }
 
 }  // namespace

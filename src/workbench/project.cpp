@@ -930,6 +930,10 @@ bool ProjectBuildTask::start() {
     return impl_->operation.start();
 }
 
+bool ProjectBuildTask::execute_inline() {
+    return impl_->operation.execute_inline();
+}
+
 void ProjectBuildTask::cancel() {
     impl_->operation.cancel();
 }
@@ -948,6 +952,10 @@ std::optional<ProjectBuildResult> ProjectBuildTask::result() const {
 
 ProjectBuildResult ProjectBuildTask::wait() {
     return impl_->operation.wait();
+}
+
+ProjectBuildResult ProjectBuildTask::wait_scheduled() {
+    return impl_->operation.wait_scheduled();
 }
 
 }  // namespace crystal::ide

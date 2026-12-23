@@ -103,11 +103,13 @@ public:
     ProjectBuildTask& operator=(const ProjectBuildTask&) = delete;
 
     bool start();
+    bool execute_inline();
     void cancel();
     [[nodiscard]] TaskStatus status() const;
     [[nodiscard]] bool finished() const;
     [[nodiscard]] std::optional<ProjectBuildResult> result() const;
     [[nodiscard]] ProjectBuildResult wait();
+    [[nodiscard]] ProjectBuildResult wait_scheduled();
 
 private:
     struct Impl;

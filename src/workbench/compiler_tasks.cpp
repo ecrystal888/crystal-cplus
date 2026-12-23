@@ -94,6 +94,10 @@ bool BuildTask::start() {
     return impl_->operation.start();
 }
 
+bool BuildTask::execute_inline() {
+    return impl_->operation.execute_inline();
+}
+
 void BuildTask::cancel() {
     impl_->operation.cancel();
 }
@@ -112,6 +116,10 @@ std::optional<BuildResult> BuildTask::result() const {
 
 BuildResult BuildTask::wait() {
     return impl_->operation.wait();
+}
+
+BuildResult BuildTask::wait_scheduled() {
+    return impl_->operation.wait_scheduled();
 }
 
 struct CompileAndRunTask::Impl final {
@@ -149,6 +157,10 @@ bool CompileAndRunTask::start() {
     return impl_->operation.start();
 }
 
+bool CompileAndRunTask::execute_inline() {
+    return impl_->operation.execute_inline();
+}
+
 void CompileAndRunTask::cancel() {
     impl_->operation.cancel();
 }
@@ -167,6 +179,10 @@ std::optional<CompileAndRunResult> CompileAndRunTask::result() const {
 
 CompileAndRunResult CompileAndRunTask::wait() {
     return impl_->operation.wait();
+}
+
+CompileAndRunResult CompileAndRunTask::wait_scheduled() {
+    return impl_->operation.wait_scheduled();
 }
 
 }  // namespace crystal::ide

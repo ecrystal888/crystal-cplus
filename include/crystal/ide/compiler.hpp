@@ -95,11 +95,13 @@ public:
     BuildTask& operator=(const BuildTask&) = delete;
 
     bool start();
+    bool execute_inline();
     void cancel();
     [[nodiscard]] BuildTaskStatus status() const;
     [[nodiscard]] bool finished() const;
     [[nodiscard]] std::optional<BuildResult> result() const;
     [[nodiscard]] BuildResult wait();
+    [[nodiscard]] BuildResult wait_scheduled();
 
 private:
     struct Impl;
@@ -114,11 +116,13 @@ public:
     CompileAndRunTask& operator=(const CompileAndRunTask&) = delete;
 
     bool start();
+    bool execute_inline();
     void cancel();
     [[nodiscard]] BuildTaskStatus status() const;
     [[nodiscard]] bool finished() const;
     [[nodiscard]] std::optional<CompileAndRunResult> result() const;
     [[nodiscard]] CompileAndRunResult wait();
+    [[nodiscard]] CompileAndRunResult wait_scheduled();
 
 private:
     struct Impl;

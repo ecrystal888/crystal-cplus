@@ -1,10 +1,12 @@
 #include "crystal/ide/task_scheduler.hpp"
 
 #include <algorithm>
+#include <condition_variable>
 #include <deque>
 #include <functional>
 #include <map>
 #include <mutex>
+#include <stop_token>
 #include <thread>
 #include <utility>
 
@@ -31,7 +33,7 @@ public:
     [[nodiscard]] TaskStatus status() const override { return task_->status(); }
     void cancel() override { task_->cancel(); }
     [[nodiscard]] TaskStatus wait() override {
-        static_cast<void>(task_->wait());
+        static_cast<void>(task_->wait_scheduled());
         return task_->status();
     }
     [[nodiscard]] TaskKind kind() const noexcept override { return kind_; }
@@ -48,40 +50,61 @@ private:
 struct TaskScheduler::State {
     using Work = std::function<void()>;
 
-    explicit State(std::size_t configured_limit)
-        : max_concurrent(configured_limit) {}
-
-    std::vector<Work> enqueue(Work work) {
-        const std::lock_guard lock(mutex);
-        queue.push_back(std::move(work));
-        return take_available_locked();
+    explicit State(std::size_t worker_count) {
+        workers.reserve(worker_count);
+        for (std::size_t index = 0; index < worker_count; ++index) {
+            workers.emplace_back([this](std::stop_token token) { worker_loop(token); });
+        }
     }
 
-    std::vector<Work> complete_one() {
-        const std::lock_guard lock(mutex);
-        if (active > 0) {
-            --active;
+    ~State() {
+        for (const auto& [_, entry] : entries) {
+            entry->cancel();
         }
-        return take_available_locked();
+        {
+            const std::lock_guard lock(mutex);
+            stopping = true;
+        }
+        for (auto& worker : workers) {
+            worker.request_stop();
+        }
+        condition.notify_all();
     }
 
-    std::vector<Work> take_available_locked() {
-        std::vector<Work> work;
-        while (active < max_concurrent && !queue.empty()) {
-            work.push_back(std::move(queue.front()));
-            queue.pop_front();
-            ++active;
+    void submit(Work work) {
+        {
+            const std::lock_guard lock(mutex);
+            queue.push_back(std::move(work));
         }
-        return work;
+        condition.notify_one();
+    }
+
+    void worker_loop(std::stop_token token) {
+        while (!token.stop_requested()) {
+            Work work;
+            {
+                std::unique_lock lock(mutex);
+                condition.wait(lock, [this, &token]() {
+                    return stopping || token.stop_requested() || !queue.empty();
+                });
+                if (stopping || token.stop_requested()) {
+                    return;
+                }
+                work = std::move(queue.front());
+                queue.pop_front();
+            }
+            work();
+        }
     }
 
     mutable std::mutex mutex;
+    std::condition_variable condition;
     std::map<TaskId, std::shared_ptr<TaskEntryBase>> entries;
     std::vector<TaskEvent> events;
     std::deque<Work> queue;
-    std::size_t max_concurrent{1};
-    std::size_t active{0};
+    std::vector<std::jthread> workers;
     TaskId next_id{1};
+    bool stopping{false};
 };
 
 namespace {
@@ -91,39 +114,28 @@ void publish(const std::shared_ptr<TaskScheduler::State>& state, TaskEvent event
     state->events.push_back(std::move(event));
 }
 
-void run_launchers(std::vector<TaskScheduler::State::Work> launchers) {
-    for (auto& launcher : launchers) {
-        launcher();
-    }
-}
-
 template <typename Task>
-void launch_task(
+void enqueue_task(
     const std::shared_ptr<TaskScheduler::State>& state,
     const std::shared_ptr<Task>& task,
     TaskId id,
-    const std::string& label,
+    std::string label,
     TaskPhase running_phase) {
-    publish(state, TaskEvent{
-        .task_id = id,
-        .phase = running_phase,
-        .status = TaskStatus::running,
-        .message = label,
+    state->submit([state, task, id, label = std::move(label), running_phase]() mutable {
+        publish(state, TaskEvent{
+            .task_id = id,
+            .phase = running_phase,
+            .status = TaskStatus::running,
+            .message = label,
+        });
+        task->execute_inline();
+        publish(state, TaskEvent{
+            .task_id = id,
+            .phase = TaskPhase::completed,
+            .status = task->status(),
+            .message = label,
+        });
     });
-    task->start();
-    std::jthread monitor([state = std::weak_ptr<TaskScheduler::State>(state), task, id, label]() {
-        static_cast<void>(task->wait());
-        if (const auto locked = state.lock()) {
-            publish(locked, TaskEvent{
-                .task_id = id,
-                .phase = TaskPhase::completed,
-                .status = task->status(),
-                .message = label,
-            });
-            run_launchers(locked->complete_one());
-        }
-    });
-    monitor.detach();
 }
 
 }  // namespace
@@ -150,13 +162,7 @@ TaskSubmission<BuildTask> TaskScheduler::schedule_build(
         state_->entries[id] = std::make_shared<TaskEntry<BuildTask>>(
             task, TaskKind::build, label);
     }
-    const auto lazy = std::weak_ptr<State>(state_);
-    auto launches = state_->enqueue([lazy, task, id, label]() {
-        if (const auto state = lazy.lock()) {
-            launch_task(state, task, id, label, TaskPhase::compiling);
-        }
-    });
-    run_launchers(std::move(launches));
+    enqueue_task(state_, task, id, std::move(label), TaskPhase::compiling);
     return {id, std::move(task)};
 }
 
@@ -171,13 +177,7 @@ TaskSubmission<CompileAndRunTask> TaskScheduler::schedule_compile_and_run(
         state_->entries[id] = std::make_shared<TaskEntry<CompileAndRunTask>>(
             task, TaskKind::compile_and_run, label);
     }
-    const auto lazy = std::weak_ptr<State>(state_);
-    auto launches = state_->enqueue([lazy, task, id, label]() {
-        if (const auto state = lazy.lock()) {
-            launch_task(state, task, id, label, TaskPhase::compiling);
-        }
-    });
-    run_launchers(std::move(launches));
+    enqueue_task(state_, task, id, std::move(label), TaskPhase::compiling);
     return {id, std::move(task)};
 }
 
@@ -192,13 +192,7 @@ TaskSubmission<ProjectBuildTask> TaskScheduler::schedule_project_build(
         state_->entries[id] = std::make_shared<TaskEntry<ProjectBuildTask>>(
             task, TaskKind::project_build, label);
     }
-    const auto lazy = std::weak_ptr<State>(state_);
-    auto launches = state_->enqueue([lazy, task, id, label]() {
-        if (const auto state = lazy.lock()) {
-            launch_task(state, task, id, label, TaskPhase::preparing);
-        }
-    });
-    run_launchers(std::move(launches));
+    enqueue_task(state_, task, id, std::move(label), TaskPhase::preparing);
     return {id, std::move(task)};
 }
 

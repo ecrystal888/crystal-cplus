@@ -32,28 +32,20 @@ public:
     }
 
     bool start() {
-        {
-            const std::lock_guard lock(mutex_);
-            if (status_ != TaskStatus::pending) {
-                return false;
-            }
-            status_ = TaskStatus::running;
+        if (!claim()) {
+            return false;
         }
-        worker_ = std::jthread([this](std::stop_token) {
-            std::stop_token token = stop_source_.get_token();
-            const AsyncOutcome<Result> outcome = runner_(token);
-            const TaskStatus status = token.stop_requested() || outcome.cancelled
-                                          ? TaskStatus::cancelled
-                                          : (outcome.succeeded
-                                                 ? TaskStatus::succeeded
-                                                 : TaskStatus::failed);
-            {
-                const std::lock_guard lock(mutex_);
-                result_ = outcome.result;
-                status_ = status;
-            }
-            condition_.notify_all();
+        worker_ = std::jthread([this]() {
+            execute(stop_source_.get_token());
         });
+        return true;
+    }
+
+    bool execute_inline() {
+        if (!claim()) {
+            return false;
+        }
+        execute(stop_source_.get_token());
         return true;
     }
 
@@ -100,7 +92,37 @@ public:
         }
     }
 
+    Result wait_scheduled() {
+        std::unique_lock lock(mutex_);
+        condition_.wait(lock, [this]() { return finished(status_); });
+        return result_.value_or(Result{});
+    }
+
 private:
+    bool claim() {
+        const std::lock_guard lock(mutex_);
+        if (status_ != TaskStatus::pending) {
+            return false;
+        }
+        status_ = TaskStatus::running;
+        return true;
+    }
+
+    void execute(std::stop_token token) {
+        const AsyncOutcome<Result> outcome = runner_(token);
+        const TaskStatus status = token.stop_requested() || outcome.cancelled
+                                      ? TaskStatus::cancelled
+                                      : (outcome.succeeded
+                                             ? TaskStatus::succeeded
+                                             : TaskStatus::failed);
+        {
+            const std::lock_guard lock(mutex_);
+            result_ = outcome.result;
+            status_ = status;
+        }
+        condition_.notify_all();
+    }
+
     [[nodiscard]] static bool finished(TaskStatus status) {
         return status == TaskStatus::succeeded || status == TaskStatus::failed
             || status == TaskStatus::cancelled;
