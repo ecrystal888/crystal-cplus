@@ -210,6 +210,12 @@ RP_TEST("session") {
     RP_REQUIRE(has_phase(crystal::ide::TaskPhase::compiling));
     RP_REQUIRE(has_phase(crystal::ide::TaskPhase::linking));
     RP_REQUIRE(has_phase(crystal::ide::TaskPhase::saving_state));
+    const auto has_completed_progress = std::any_of(
+        observed_events.begin(), observed_events.end(), [](const TaskEvent& event) {
+            return event.total_units == 1U && event.completed_units == 1U
+                && event.rebuilt_units == 1U;
+        });
+    RP_REQUIRE(has_completed_progress);
 
     const auto snapshots = session.tasks().tasks();
     RP_REQUIRE_EQ(snapshots.size(), std::size_t{1});

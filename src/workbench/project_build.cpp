@@ -5,6 +5,7 @@
 #include "project_dependencies.hpp"
 #include "project_build_plan.hpp"
 #include "project_compile.hpp"
+#include "project_progress.hpp"
 #include "project_state.hpp"
 #include "project_workspace.hpp"
 
@@ -19,6 +20,7 @@ using detail::FileContentSignature;
 using detail::DependencyState;
 using detail::DependencySignatureCache;
 using detail::ProjectBuildLock;
+using detail::ProjectProgressReporter;
 using detail::TargetBuildState;
 using detail::UnitCompilePlan;
 using detail::UnitState;
@@ -31,6 +33,7 @@ using detail::load_target_state;
 using detail::object_file_name;
 using detail::output_file_name;
 using detail::profile_for;
+using detail::project_unit_count;
 using detail::resolve_include_arguments;
 using detail::save_target_state;
 using detail::snapshot_dependency_paths;
@@ -74,9 +77,8 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
         result.error_message = lock_status.error().message;
         return result;
     }
-    if (request.on_event) {
-        request.on_event(TaskPhase::preparing, "preparing project build");
-    }
+    ProjectProgressReporter progress(request, project_unit_count(project));
+    progress.emit(TaskPhase::preparing, "preparing project build");
     ToolchainRegistry registry;
     if (!registry.load_from_file(request.toolchain_registry, result.error_message)) {
         result.error_code = ErrorCode::toolchain_unavailable;
@@ -112,11 +114,9 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
     for (const ProjectTarget& target : project.targets) {
         TargetBuildResult target_result;
         target_result.target_name = target.name;
-        if (request.on_event) {
-            request.on_event(
-                TaskPhase::preparing,
-                "preparing target " + target.name);
-        }
+        progress.emit(
+            TaskPhase::preparing,
+            "preparing target " + target.name);
         const std::filesystem::path target_directory = build_root / target.name;
         const std::filesystem::path object_directory = target_directory / "obj";
         if (!platform::ensure_safe_directory(project.root, object_directory, target_result.error_message)) {
@@ -208,11 +208,8 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
                 }
                 current_units[source_relative] = std::move(cached_unit);
                 target_result.skipped_units.push_back(source_relative);
-                if (request.on_event) {
-                    request.on_event(
-                        TaskPhase::compiling,
-                        "cached " + target.name + ":" + source_relative);
-                }
+                progress.cached_unit(
+                    "cached " + target.name + ":" + source_relative);
                 continue;
             }
 
@@ -236,11 +233,9 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
             compile.use_profile_arguments = true;
             compile.compile_only = true;
             compile.capture_dependencies = true;
-            if (request.on_event) {
-                request.on_event(
-                    TaskPhase::compiling,
-                    "compiling " + target.name + ":" + source_relative);
-            }
+            progress.emit(
+                TaskPhase::compiling,
+                "compiling " + target.name + ":" + source_relative);
             compile_plans.push_back(UnitCompilePlan{
                 .needs_compile = true,
                 .source_relative = source_relative,
@@ -257,7 +252,24 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
             const auto outcomes = compile_project_units(
                 compile_plans,
                 request,
-                request.max_parallel_compiles);
+                request.max_parallel_compiles,
+                [&progress, &target](
+                    const UnitCompilePlan& plan,
+                    const BuildResult& unit_result,
+                    std::uint64_t elapsed_milliseconds) {
+                    std::string action = "failed";
+                    if (unit_result.success) {
+                        action = "compiled";
+                    } else if (unit_result.error_code == ErrorCode::cancelled) {
+                        action = "cancelled";
+                    } else if (unit_result.error_code == ErrorCode::process_timeout) {
+                        action = "timed out";
+                    }
+                    progress.finished_unit(
+                        action + " " + target.name + ":" + plan.source_relative
+                            + " (" + std::to_string(elapsed_milliseconds) + " ms)",
+                        unit_result.success);
+                });
             ErrorCode first_error_code = ErrorCode::internal_error;
             std::string first_error_message;
             for (std::size_t index = 0; index < compile_plans.size(); ++index) {
@@ -316,11 +328,6 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
                     current_units[plan.source_relative] = std::move(captured_unit);
                     target_result.rebuilt_units.push_back(plan.source_relative);
                     any_rebuilt = true;
-                    if (request.on_event) {
-                        request.on_event(
-                            TaskPhase::compiling,
-                            "compiled " + target.name + ":" + plan.source_relative);
-                    }
                 }
             }
         }
@@ -353,11 +360,9 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
                             || dependency_paths_changed
                             || previous_state.target_signature != target_signature;
         if (need_link) {
-            if (request.on_event) {
-                request.on_event(
-                    TaskPhase::linking,
-                    "linking target " + target.name);
-            }
+            progress.emit(
+                TaskPhase::linking,
+                "linking target " + target.name);
             LinkRequest link;
             link.toolchain_root = toolchain->root;
             link.compiler = *toolchain->probe.gxx;
@@ -398,22 +403,18 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
                                                 : linked.error_message;
                 all_success = false;
             } else {
-                if (request.on_event) {
-                    request.on_event(
-                        TaskPhase::linking,
-                        "linked target " + target.name);
-                }
+                progress.emit(
+                    TaskPhase::linking,
+                    "linked target " + target.name);
             }
         }
 
         if (target_result.error_message.empty()) {
             target_result.success = true;
             target_result.output_file = output_path;
-            if (request.on_event) {
-                request.on_event(
-                    TaskPhase::running,
-                    "target completed " + target.name);
-            }
+            progress.emit(
+                TaskPhase::running,
+                "target completed " + target.name);
         }
         const TargetBuildState next_state{
             .headers = {},
@@ -432,8 +433,8 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
             target_result.error_code = ErrorCode::io_error;
             target_result.error_message = "cannot save build state: " + state_error;
             all_success = false;
-        } else if (request.on_event) {
-            request.on_event(
+        } else {
+            progress.emit(
                 TaskPhase::saving_state,
                 "saved state for " + target.name);
         }

@@ -2,7 +2,7 @@
 
 - Debug CTest：9/9 通过
 - Release CTest：9/9 通过
-- Release 两次清洁构建 SHA-256：`EB50DBBA88FE5B87D442B9E8663F6BEB410478CCD8D341280576D57B6C2D89C5`
+- Release 两次清洁构建 SHA-256：`8256779F783420E92077987ABAB8BD42F84719E52764BF9BCA1DE928E400D6F4`
 
 ## 新增应用层目标
 
@@ -14,6 +14,7 @@
 - 返回稳定递增的 `TaskId` 和类型化 `TaskSubmission<T>`。
 - 支持 BuildTask、CompileAndRunTask、RunTask、ProjectBuildTask 调度。
 - 提供取消、等待、任务状态快照和 `drain_events()` 可拉取事件队列。
+- `TaskEvent` 携带完成/总单元数、重建/缓存单元数和耗时；项目进度通过 `ProjectBuildProgress` 实时进入调度事件队列。
 - 使用固定 worker pool，默认数量 min(4, hardware_concurrency)，可显式设置。
 - 排队任务保持 pending，不调用 AsyncOperation.start，也不创建任务线程。
 - worker 通过 execute_inline() 运行任务；调度任务等待使用 wait_scheduled()，不会抢跑自动启动。
@@ -57,6 +58,7 @@
 - 构建内文件缓存避免共享头文件重复哈希；编译完成、链接前和状态提交前复核源文件、依赖内容与路径集合，变化返回 `conflict` 且不提交成功状态。
 - 编译失败单元不写入成功状态；项目外非系统头文件返回 `path_escape`，系统头文件由工具链路径/版本/profile 签名约束。
 - `project_compile` 提供有界并行单元编译，默认 min(4, hardware_concurrency)、显式值硬上限 64；共享取消链，输出回调统一串行化，结果按源文件顺序合并且链接在所有单元完成后进行。
+- `project_progress` 统一维护项目总单元、递增完成/重建/缓存计数与耗时；并行单元完成时立即发布，旧 `on_event` 继续兼容，调度器只产生一份富事件。
 - `ProjectBuildRequest::max_parallel_compiles` 与 CLI `--jobs N` 支持显式并行度；`WorkbenchSession::build_current_project` 同步透传。
 
 ## 验证
@@ -72,6 +74,7 @@
 - project 测试覆盖构建锁 `conflict`、路径逃逸 `path_escape`、链接失败 `build_failed` 及目标级错误传播。
 - project 测试覆盖 `__has_include` 后新增头文件、同名头文件遮蔽、选择性重建、传递头文件、内容相同大小/时间戳变化、缺失依赖恢复、旧状态迁移、共享依赖去重和项目外依赖拒绝。
 - project 测试以 `--jobs=2` 并行编译两个产生警告的单元，验证用户输出回调不并发重入且诊断/结果顺序稳定。
+- project/session 测试验证实时进度最终报告 `completed_units == total_units`、`rebuilt_units` 计数，以及进度与输出回调不重入。
 - compiler 测试覆盖中文与空格头文件名、depfile 续行/转义、缺失规则/源、NUL、非法 UTF-8、2 MiB 上限、token 上限以及 `-MF/-MD` 参数覆盖防护。
 - 全部旧 process/toolchain/compiler/CLI/task/project/architecture 测试保持通过。
 - CLI 的 build、compile-run 和 project build 已迁移到 WorkbenchSession/TaskScheduler；这些命令现在通过任务 ID 等待并读取结果。
@@ -87,9 +90,9 @@
 - `CompileAndRunResult` 已提供稳定 ErrorCode；`ProcessResult` 仍以 `termination_reason` 和原始输出为主，`ToolchainInfo` 保留缺失工具/探测错误列表，旧文本 API 继续兼容。
 - 固定 worker pool 已替代每任务 worker+monitor 结构；scheduler 销毁时取消活动/等待任务并停止 worker。
 - 项目事件已包含 target、unit、cached/compiled、link、state saved 和 target completed 信息；单文件构建阶段仍较粗。
-- project.cpp 已拆为 `project_json` 70 行、`project_model` 234 行、`project_templates` 173 行、`project_state` 190 行、`project_workspace` 51 行、`project_build_plan` 111 行、`project_dependencies` 244 行、`project_compile` 126 行、`project_build_task` 69 行、`project_build` 480 行；公共 project.hpp 保持兼容。
-- `project_state` 负责 schema v2 状态和原子保存；`project_dependencies` 负责路径集合、唯一文件签名、缓存与稳定性校验；`project_compile` 负责有界并行单元执行；`project_build_plan` 负责输出名/profile/参数计划；`project_build` 保留目标循环、链接和事件编排。
+- project.cpp 已拆为 `project_json` 70 行、`project_model` 234 行、`project_templates` 173 行、`project_state` 190 行、`project_workspace` 51 行、`project_build_plan` 111 行、`project_dependencies` 244 行、`project_compile` 139 行、`project_progress` 66 行、`project_build_task` 69 行、`project_build` 481 行；公共 project.hpp 保持兼容。
+- `project_state` 负责 schema v2 状态和原子保存；`project_dependencies` 负责路径集合、唯一文件签名、缓存与稳定性校验；`project_compile` 负责有界并行单元执行；`project_progress` 负责富进度计数与串行回调；`project_build` 保留目标循环、链接和状态编排。
 - `ProcessResult`、`ToolchainInfo` 与旧文本 API 继续兼容，新应用/构建 DTO 已提供稳定 ErrorCode；后续按调用方需要继续迁移细分类。
-- `project_build.cpp` 已不再包含 GCC 工具/选项、depfile 解析或直接进程调用，只保留目标规划、并行调度调用、结果合并、状态提交和事件编排；当前 480 行。
+- `project_build.cpp` 已不再包含 GCC 工具/选项、depfile 解析或直接进程调用，只保留目标规划、并行调度调用、结果合并、状态提交和事件编排；当前 481 行。
 - CLI 已拆为 dispatcher、command support、toolchain、build/run、project 五个实现文件；最大文件 `build_commands.cpp` 318 行，单一 `commands.cpp` 从 828 行降至 28 行。
 - `crystal_application` 按用例拆为 `workbench_session.cpp` 56 行、`workbench_projects.cpp` 100 行和 `workbench_toolchains.cpp` 376 行。

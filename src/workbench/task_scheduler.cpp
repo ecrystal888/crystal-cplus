@@ -189,20 +189,33 @@ TaskSubmission<ProjectBuildTask> TaskScheduler::schedule_project_build(
         const std::lock_guard lock(state_->mutex);
         id = state_->next_id++;
     }
-    auto original_callback = request.on_event;
-    request.on_event = [state = state_, id, original_callback = std::move(original_callback)](
-                           TaskPhase phase,
-                           std::string_view message) {
-        publish(state, TaskEvent{
-            .task_id = id,
-            .phase = phase,
-            .status = TaskStatus::running,
-            .message = std::string(message),
-        });
-        if (original_callback) {
-            original_callback(phase, message);
-        }
-    };
+    auto original_event = std::move(request.on_event);
+    auto original_progress = std::move(request.on_progress);
+    request.on_event = {};
+    request.on_progress =
+        [state = state_,
+         id,
+         original_event = std::move(original_event),
+         original_progress = std::move(original_progress)](
+            const ProjectBuildProgress& progress) {
+            publish(state, TaskEvent{
+                .task_id = id,
+                .phase = progress.phase,
+                .status = TaskStatus::running,
+                .message = progress.message,
+                .completed_units = progress.completed_units,
+                .total_units = progress.total_units,
+                .rebuilt_units = progress.rebuilt_units,
+                .skipped_units = progress.skipped_units,
+                .elapsed_milliseconds = progress.elapsed_milliseconds,
+            });
+            if (original_event) {
+                original_event(progress.phase, progress.message);
+            }
+            if (original_progress) {
+                original_progress(progress);
+            }
+        };
     auto task = std::make_shared<ProjectBuildTask>(std::move(request));
     {
         const std::lock_guard lock(state_->mutex);

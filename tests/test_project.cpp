@@ -249,19 +249,32 @@ RP_TEST("project") {
     RP_REQUIRE(parallel_project.save_to_file(parallel_created.project_file, error));
     std::atomic<int> active_callbacks{0};
     std::atomic<bool> overlapping_callbacks{false};
-    request.on_standard_error =
-        [&active_callbacks, &overlapping_callbacks](std::string_view) {
-            if (active_callbacks.fetch_add(1) != 0) {
-                overlapping_callbacks.store(true);
+    std::atomic<bool> completed_progress_seen{false};
+    const auto observe_callback = [&active_callbacks, &overlapping_callbacks](
+                                      std::string_view) {
+        if (active_callbacks.fetch_add(1) != 0) {
+            overlapping_callbacks.store(true);
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        active_callbacks.fetch_sub(1);
+    };
+    request.on_standard_error = observe_callback;
+    request.on_progress =
+        [&observe_callback, &completed_progress_seen](
+            const crystal::ide::ProjectBuildProgress& progress) {
+            observe_callback(std::string_view{});
+            if (progress.total_units == 2U && progress.completed_units == 2U
+                && progress.rebuilt_units == 2U) {
+                completed_progress_seen.store(true);
             }
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
-            active_callbacks.fetch_sub(1);
         };
     request.project_file = parallel_created.project_file;
     const auto parallel_built = ProjectBuildService::build(request);
     request.on_standard_error = {};
+    request.on_progress = {};
     RP_REQUIRE(parallel_built.success);
     RP_REQUIRE(!overlapping_callbacks.load());
+    RP_REQUIRE(completed_progress_seen.load());
     RP_REQUIRE(parallel_built.targets[0].diagnostics.size() >= std::size_t{2});
     RP_REQUIRE_EQ(parallel_built.targets[0].rebuilt_units.size(), std::size_t{2});
 

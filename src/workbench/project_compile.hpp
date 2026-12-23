@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -28,9 +29,15 @@ struct UnitCompileOutcome {
     std::filesystem::file_time_type compile_started{};
 };
 
+using UnitCompletionCallback = std::function<void(
+    const UnitCompilePlan&,
+    const BuildResult&,
+    std::uint64_t)>;
+
 [[nodiscard]] std::vector<std::optional<UnitCompileOutcome>> compile_project_units(
     const std::vector<UnitCompilePlan>& plans,
     const ProjectBuildRequest& project_request,
-    std::size_t requested_parallelism);
+    std::size_t requested_parallelism,
+    UnitCompletionCallback on_unit_completed = {});
 
 }  // namespace crystal::ide::detail

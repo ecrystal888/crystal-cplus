@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <mutex>
 #include <system_error>
 #include <thread>
@@ -54,7 +55,8 @@ void verify_source_unchanged(
 std::vector<std::optional<UnitCompileOutcome>> compile_project_units(
     const std::vector<UnitCompilePlan>& plans,
     const ProjectBuildRequest& project_request,
-    std::size_t requested_parallelism) {
+    std::size_t requested_parallelism,
+    UnitCompletionCallback on_unit_completed) {
     std::vector<std::optional<UnitCompileOutcome>> outcomes(plans.size());
     std::size_t compile_count = 0;
     for (const UnitCompilePlan& plan : plans) {
@@ -99,6 +101,17 @@ std::vector<std::optional<UnitCompileOutcome>> compile_project_units(
             const auto started = std::filesystem::file_time_type::clock::now();
             BuildResult result = CompilerService::build(request);
             verify_source_unchanged(plan, result);
+            const auto finished = std::filesystem::file_time_type::clock::now();
+            const std::uint64_t elapsed = static_cast<std::uint64_t>(
+                std::chrono::duration_cast<std::chrono::milliseconds>(
+                    finished - started)
+                    .count());
+            {
+                const std::lock_guard lock(callback_mutex);
+                if (on_unit_completed) {
+                    on_unit_completed(plan, result, elapsed);
+                }
+            }
             outcomes[index] = UnitCompileOutcome{
                 .result = std::move(result),
                 .compile_started = started,

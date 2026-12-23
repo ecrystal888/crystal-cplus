@@ -145,3 +145,5 @@ R2 适配器文件拆补充：CompilerAdapter 的目标参数与链接实现独�
 依赖感知增量与专家验收：三位专家审查识别并关闭了新头文件/遮蔽、共享依赖膨胀、编译竞态和 depfile 职责泄漏问题。最终采用编译器 depfile 内容哈希 + 项目路径集合 + schema v2 唯一文件表 + 双阶段稳定性复核；`CR-PROJ-002` 升级为 verified。Debug/Release 9/9，Release 两次清洁构建 SHA-256 均为 `CAF0C1B7266BF2FF415BC710B36B0273D1D80A9B918E47810047A700CEB58550`，详见 `docs/reviews/2026-12-23-dependency-incremental-acceptance-review.md`。
 
 有界并行编译推进：新增 `project_compile` 与 `ProjectBuildRequest::max_parallel_compiles`/CLI `--jobs N`，默认 min(4, hardware_concurrency)、硬上限 64；共享取消链，输出回调串行化，结果按源顺序合并。并发 warning 回归与非法参数测试通过；Debug/Release 9/9，Release 两次清洁构建 SHA-256 均为 `EB50DBBA88FE5B87D442B9E8663F6BEB410478CCD8D341280576D57B6C2D89C5`。
+
+实时构建进度推进：新增 `project_progress` 和 `ProjectBuildProgress`，`TaskEvent` 暴露 completed/total/rebuilt/skipped units 与 elapsed milliseconds；并行单元完成时即时串行发布，调度器合并旧 `on_event`，不产生重复事件。Debug/Release 9/9，Release 两次清洁构建 SHA-256 均为 `8256779F783420E92077987ABAB8BD42F84719E52764BF9BCA1DE928E400D6F4`。

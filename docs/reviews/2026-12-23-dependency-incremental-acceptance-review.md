@@ -36,10 +36,11 @@
 
 - Debug CTest：9/9 通过
 - Release CTest：9/9 通过
-- Release 连续两次清洁构建 SHA-256：`EB50DBBA88FE5B87D442B9E8663F6BEB410478CCD8D341280576D57B6C2D89C5`
+- Release 连续两次清洁构建 SHA-256：`8256779F783420E92077987ABAB8BD42F84719E52764BF9BCA1DE928E400D6F4`
 - `tests/test_project.cpp`：覆盖共享依赖选择性重建、传递依赖、内容/时间戳/大小冲突、`__has_include`、遮蔽、缺失恢复、旧状态迁移、项目外依赖和状态去重结构。
 - `tests/test_compiler.cpp`：覆盖 depfile 解析成功/失败、资源上限、中文与空格路径、参数覆盖防护。
 - 并行迭代：`project_compile` 有界编译池、`--jobs N`、共享取消、回调串行化和稳定结果合并已通过并发生成警告回归。
+- 进度迭代：`project_progress` 实时统计完成/总数/重建/缓存与耗时，`TaskEvent` 富字段及旧 `on_event` 兼容已通过并行回调回归。
 
 ## 已接受边界
 
@@ -50,7 +51,7 @@
 ## 演进建议
 
 1. 引入项目文件监视或目录代次，减少全项目路径集合扫描和新增文件导致的保守重建。
-2. 按编译单元耗时与依赖图进一步优化并行调度和事件进度。
+2. 按编译单元耗时与依赖图进一步优化并行调度策略。
 3. 为外部只读 SDK 设计显式受信任 include 根，而不是放宽 containment。
 4. 继续迁移 `ProcessResult`/`ToolchainInfo`/注册表文本错误到稳定分类。
 5. 核心构建验收完成后，进入受许可证决策约束的 G4B Qt 工作台与 GDB/MI。

@@ -61,6 +61,16 @@ struct ProjectCreationResult {
     const std::string& project_name,
     const std::filesystem::path& root_directory);
 
+struct ProjectBuildProgress {
+    TaskPhase phase{TaskPhase::preparing};
+    std::string message;
+    std::size_t completed_units{0};
+    std::size_t total_units{0};
+    std::size_t rebuilt_units{0};
+    std::size_t skipped_units{0};
+    std::uint64_t elapsed_milliseconds{0};
+};
+
 struct ProjectBuildRequest {
     std::filesystem::path project_file;
     std::filesystem::path toolchain_registry;
@@ -69,6 +79,7 @@ struct ProjectBuildRequest {
     std::shared_ptr<std::atomic_bool> cancellation{};
     std::stop_token stop_token{};
     std::function<void(TaskPhase, std::string_view)> on_event{};
+    std::function<void(const ProjectBuildProgress&)> on_progress{};
     ProcessOutputCallback on_standard_output{};
     ProcessOutputCallback on_standard_error{};
     std::uint32_t timeout_milliseconds{120U * 1000U};
