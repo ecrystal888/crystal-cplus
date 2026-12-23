@@ -2,9 +2,9 @@
 
 | 需求 ID | 实现 | 自动化/证据 | 状态 |
 |---|---|---|---|
-| CR-PLAT-001 | `src/workbench/process.cpp` | `tests/test_process.cpp`、句柄探针、进程树探针 | verified |
+| CR-PLAT-001 | `src/workbench/process.cpp`、稳定 ProcessResult 分类 | `test_process` 路径/超时/取消/错误码、句柄与进程树探针 | verified |
 | CR-TASK-001 | `ProcessInputBuffer`、Build/Run/CompileAndRunTask、固定池、富进度事件、稳定执行错误码 | `test_tasks` 取消/超时/非零退出、`test_session` 进度统计、`test_process` | verified |
-| CR-TOOL-001 | `toolchain.cpp`、有界 `toolchain_registry.cpp`、受信任 include 根、`WorkbenchSession` 工具链用例 | `test_toolchain` 持久化/限制、`test_session` 规范化、`test_cli --trusted-include` | verified |
+| CR-TOOL-001 | `toolchain.cpp`、可选错误分类、有界 `toolchain_registry.cpp`、受信任 include 根、`WorkbenchSession` | `test_toolchain` 分类/JSON/持久化、`test_session`、`test_cli --trusted-include` | verified |
 | CR-BUILD-001 | `CompilerService`、链接适配器、结构化构建错误 | `test_compiler`/`test_tasks` 失败与取消分类、`test_cli` | verified |
 | CR-MAP-001 | `#line` SourceMap、诊断回映、调试前缀映射 | Unicode 文件名 `__FILE__`、二进制临时前缀检查 | verified-windows |
 | CR-PROJ-001 | `ProjectFile`、五种模板、结构化创建错误 | `test_project`、`test_session` 重复/非法项目回归、项目 CLI | verified |

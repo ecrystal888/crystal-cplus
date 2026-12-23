@@ -1,5 +1,7 @@
 #pragma once
 
+#include "crystal/ide/error.hpp"
+
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -24,6 +26,7 @@ struct ToolchainInfo {
     std::string target;
     std::vector<std::string> missing_tools;
     std::vector<std::string> probe_errors;
+    std::optional<ErrorCode> error_code{};
 
     [[nodiscard]] bool ready() const noexcept;
     [[nodiscard]] bool complete() const noexcept;

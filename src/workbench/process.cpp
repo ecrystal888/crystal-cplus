@@ -290,28 +290,41 @@ ProcessResult ProcessRunner::run(const ProcessRequest& request) {
     ProcessResult result;
 #ifdef _WIN32
     if (request.executable.empty()) {
+        result.error_code = ErrorCode::invalid_argument;
         result.error_message = "executable path is empty";
         return result;
     }
 
     const std::filesystem::path executable = request.executable;
     if (!executable.is_absolute()) {
+        result.error_code = ErrorCode::invalid_argument;
         result.error_message =
             "executable must be an absolute path: " + executable.string();
         return result;
     }
     std::error_code filesystem_error;
     if (!std::filesystem::is_regular_file(executable, filesystem_error)) {
+        result.error_code =
+            (!filesystem_error
+             || filesystem_error == std::errc::no_such_file_or_directory)
+                ? ErrorCode::not_found
+                : ErrorCode::io_error;
         result.error_message = "executable does not exist: " + executable.string();
         return result;
     }
     if (!request.working_directory.empty()
         && !std::filesystem::is_directory(request.working_directory, filesystem_error)) {
+        result.error_code =
+            (!filesystem_error
+             || filesystem_error == std::errc::no_such_file_or_directory)
+                ? ErrorCode::not_found
+                : ErrorCode::io_error;
         result.error_message =
             "working directory does not exist: " + request.working_directory.string();
         return result;
     }
     if (request.input_stream && !request.standard_input.empty()) {
+        result.error_code = ErrorCode::invalid_argument;
         result.error_message =
             "standard_input and input_stream cannot be used together";
         return result;
@@ -321,6 +334,7 @@ ProcessResult ProcessRunner::run(const ProcessRequest& request) {
     for (const std::string& argument : request.arguments) {
         const std::wstring wide = utf8_to_wide(argument);
         if (!argument.empty() && wide.empty()) {
+            result.error_code = ErrorCode::invalid_argument;
             result.error_message = "an argument is not valid UTF-8";
             return result;
         }
@@ -337,12 +351,14 @@ ProcessResult ProcessRunner::run(const ProcessRequest& request) {
     if (!create_pipe(input_read, input_write, true)
         || !create_pipe(output_read, output_write, false)
         || !create_pipe(error_read, error_write, false)) {
+        result.error_code = ErrorCode::process_launch_failed;
         result.error_message = "CreatePipe failed: " + system_error_text(GetLastError());
         return result;
     }
 
     ThreadAttributeList attribute_list;
     if (request.executable.empty() || !attribute_list.initialize()) {
+        result.error_code = ErrorCode::process_launch_failed;
         result.error_message =
             "InitializeProcThreadAttributeList failed: " + system_error_text(GetLastError());
         return result;
@@ -355,6 +371,7 @@ ProcessResult ProcessRunner::run(const ProcessRequest& request) {
     if (!attribute_list.set_handles(
             inherited_handles,
             static_cast<DWORD>(std::size(inherited_handles)))) {
+        result.error_code = ErrorCode::process_launch_failed;
         result.error_message =
             "UpdateProcThreadAttribute failed: " + system_error_text(GetLastError());
         return result;
@@ -385,6 +402,7 @@ ProcessResult ProcessRunner::run(const ProcessRequest& request) {
         &startup.StartupInfo,
         &process_info);
     if (created == 0) {
+        result.error_code = ErrorCode::process_launch_failed;
         result.error_message = "CreateProcessW failed: " + system_error_text(GetLastError());
         return result;
     }
@@ -397,6 +415,7 @@ ProcessResult ProcessRunner::run(const ProcessRequest& request) {
 
     UniqueHandle job(CreateJobObjectW(nullptr, nullptr));
     if (!job) {
+        result.error_code = ErrorCode::process_launch_failed;
         result.error_message = "CreateJobObjectW failed: " + system_error_text(GetLastError());
         TerminateProcess(process.get(), 1);
         WaitForSingleObject(process.get(), INFINITE);
@@ -410,6 +429,7 @@ ProcessResult ProcessRunner::run(const ProcessRequest& request) {
             &job_info,
             sizeof(job_info)) == 0
         || AssignProcessToJobObject(job.get(), process.get()) == 0) {
+        result.error_code = ErrorCode::process_launch_failed;
         result.error_message = "cannot attach process to cleanup job: "
                              + system_error_text(GetLastError());
         TerminateProcess(process.get(), 1);
@@ -417,6 +437,7 @@ ProcessResult ProcessRunner::run(const ProcessRequest& request) {
         return result;
     }
     if (ResumeThread(thread.get()) == static_cast<DWORD>(-1)) {
+        result.error_code = ErrorCode::process_launch_failed;
         result.error_message = "ResumeThread failed: " + system_error_text(GetLastError());
         TerminateJobObject(job.get(), 1);
         WaitForSingleObject(process.get(), INFINITE);
@@ -484,6 +505,7 @@ ProcessResult ProcessRunner::run(const ProcessRequest& request) {
                     handle.get(), limit, result.standard_error_truncated, callback);
             });
     } catch (const std::exception& error) {
+        result.error_code = ErrorCode::io_error;
         result.error_message = "cannot create process pipe thread: " + std::string(error.what());
         TerminateJobObject(job.get(), 1);
         WaitForSingleObject(process.get(), INFINITE);
@@ -524,7 +546,13 @@ ProcessResult ProcessRunner::run(const ProcessRequest& request) {
     }
     result.termination_reason = termination;
     result.timed_out = termination == ProcessTerminationReason::timed_out;
+    if (termination == ProcessTerminationReason::timed_out) {
+        result.error_code = ErrorCode::process_timeout;
+    } else if (termination == ProcessTerminationReason::cancelled) {
+        result.error_code = ErrorCode::cancelled;
+    }
     if (termination == ProcessTerminationReason::wait_failed) {
+        result.error_code = ErrorCode::io_error;
         result.error_message = "WaitForSingleObject failed: " + system_error_text(GetLastError());
         TerminateJobObject(job.get(), 1);
         WaitForSingleObject(process.get(), INFINITE);
@@ -544,10 +572,14 @@ ProcessResult ProcessRunner::run(const ProcessRequest& request) {
     DWORD exit_code = 0;
     if (GetExitCodeProcess(process.get(), &exit_code) != 0) {
         result.exit_code = static_cast<int>(exit_code);
+        if (termination == ProcessTerminationReason::exited && result.exit_code != 0) {
+            result.error_code = ErrorCode::execution_failed;
+        }
     }
     return result;
 #else
     static_cast<void>(request);
+    result.error_code = ErrorCode::unsupported;
     result.error_message = "native process execution is not implemented on this platform";
     return result;
 #endif

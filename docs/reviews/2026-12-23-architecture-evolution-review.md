@@ -151,3 +151,5 @@ R2 适配器文件拆补充：CompilerAdapter 的目标参数与链接实现独�
 终态进度一致性补充：TaskScheduler 保留每个项目任务最近富进度，终态 TaskEvent 与 TaskSnapshot 同步 completed/total/rebuilt/skipped/elapsed 字段。Debug/Release 9/9，Release 两次清洁构建 SHA-256 均为 `68A863F9AF2BC6F1C8A00D32209BCF8A4F16648EB7B76B6017A85907E044AF8A`。
 
 受信任外部 Include 根推进：新增 ADR-0008，工具链注册表/CLI/WorkbenchSession 支持 `trustedIncludeDirectories`/`--trusted-include`；构建自动注入 `-I`，外部已引用头按绝对路径签名增量跟踪，未登记依赖仍返回 path_escape。Debug/Release 9/9，Release 两次清洁构建 SHA-256 均为 `A43C32AFE43A7F95505CFEF890C4D5B50BA7E9D98DF8BCDD7EFD06EDF650FD2F`。
+
+进程与探测错误分类推进：ProcessResult 增加稳定 error_code，ToolchainInfo 增加可选 error_code 与 JSON errorCode；启动、缺失路径、IO、超时、取消、执行失败和工具链不可用均由结构化分类覆盖。Debug/Release 9/9，Release 两次清洁构建 SHA-256 均为 `ED26D997FA99E1E8DD1F9E4DB7AE29B155631F6D4EBB130DCACA4D982C0F94D9`。

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "crystal/ide/error.hpp"
+
 #include <atomic>
 #include <condition_variable>
 #include <cstddef>
@@ -68,6 +70,7 @@ struct ProcessResult {
     ProcessTerminationReason termination_reason{ProcessTerminationReason::launch_failed};
     std::string standard_output{};
     std::string standard_error{};
+    ErrorCode error_code{ErrorCode::internal_error};
     std::string error_message{};
 };
 

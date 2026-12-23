@@ -11,6 +11,7 @@ RP_TEST("toolchain") {
     const auto info = crystal::ide::probe_toolchain(
         std::filesystem::path(CRYSTAL_TEST_MINGW_ROOT));
     RP_REQUIRE(info.ready());
+    RP_REQUIRE(!info.error_code.has_value());
     RP_REQUIRE(info.gcc.has_value());
     RP_REQUIRE(info.gxx.has_value());
     RP_REQUIRE(info.gcc_version.find("16.2.0") != std::string::npos);
@@ -26,6 +27,7 @@ RP_TEST("toolchain") {
 
     const std::string json = crystal::ide::toolchain_json(info);
     RP_REQUIRE(json.find("\"ready\": true") != std::string::npos);
+    RP_REQUIRE(json.find("\"errorCode\": null") != std::string::npos);
     RP_REQUIRE(json.find("16.2.0") != std::string::npos);
     RP_REQUIRE(json.find("x86_64") != std::string::npos);
 
@@ -33,11 +35,16 @@ RP_TEST("toolchain") {
         std::filesystem::temp_directory_path() / L"missing-toolchain-7f4692");
     RP_REQUIRE(!missing.ready());
     RP_REQUIRE_EQ(missing.missing_tools.size(), std::size_t{6});
+    RP_REQUIRE(missing.error_code == crystal::ide::ErrorCode::toolchain_unavailable);
+    const auto empty = crystal::ide::probe_toolchain({});
+    RP_REQUIRE(!empty.ready());
+    RP_REQUIRE(empty.error_code == crystal::ide::ErrorCode::invalid_argument);
 
     crystal::ide::ToolchainInfo special;
     special.root = std::filesystem::path(L"工具链 根目录");
     special.gcc_version = std::string("16.2.0\x01中文") + static_cast<char>(0xFF);
     const std::string special_json = crystal::ide::toolchain_json(special);
+    RP_REQUIRE(special_json.find("\"errorCode\": null") != std::string::npos);
     RP_REQUIRE(special_json.find("\\u0001") != std::string::npos);
     RP_REQUIRE(special_json.find("中文") != std::string::npos);
     RP_REQUIRE(special_json.find("\\ufffd") != std::string::npos);

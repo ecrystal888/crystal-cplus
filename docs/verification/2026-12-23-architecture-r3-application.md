@@ -2,7 +2,7 @@
 
 - Debug CTest：9/9 通过
 - Release CTest：9/9 通过
-- Release 两次清洁构建 SHA-256：`A43C32AFE43A7F95505CFEF890C4D5B50BA7E9D98DF8BCDD7EFD06EDF650FD2F`
+- Release 两次清洁构建 SHA-256：`ED26D997FA99E1E8DD1F9E4DB7AE29B155631F6D4EBB130DCACA4D982C0F94D9`
 
 ## 新增应用层目标
 
@@ -42,6 +42,7 @@
 - `ProjectCreationResult` 增加稳定 `ErrorCode`；项目创建、清理和构建锁内部统一返回 `Status`，区分参数错误、冲突、路径越界与 IO。
 - `BuildResult`、`LinkResult`、`TargetBuildResult` 和 `ProjectBuildResult` 增加稳定 `ErrorCode`，保留原布尔值与错误文本；项目构建传播编译/链接的具体分类。
 - `CompileAndRunResult` 增加稳定 `ErrorCode`；新增 `execution_failed` 区分程序启动、取消、超时与非零退出。
+- `ProcessResult` 增加稳定 `error_code`，区分参数、未找到、IO、启动失败、超时、取消和非零退出；`ToolchainInfo::error_code` 为可选稳定分类并写入 JSON。
 - `TaskStatus`、`TaskPhase`、`TaskKind`、`TaskEvent`、`TaskSnapshot` 为 GUI/CLI 共享合同。
 
 ## CompilerAdapter 边界
@@ -73,6 +74,7 @@
 - compiler 测试覆盖目标编译参数计划，以及 executable、GUI、static library、shared library 四类产物的适配器链接。
 - compiler/task 测试覆盖参数错误、启动失败、编译失败、超时、取消、链接失败和缺失归档器分类；取消/超时立即返回，不再被“未产出文件”覆盖。
 - task 测试覆盖编译运行失败继承编译错误码，以及可执行文件非零退出返回 `execution_failed` 并保留退出码。
+- process/toolchain 测试覆盖缺失可执行文件/工作目录、相对路径、超时、取消、缺失工具、空根目录和 JSON `errorCode` 输出。
 - project 测试覆盖构建锁 `conflict`、路径逃逸 `path_escape`、链接失败 `build_failed` 及目标级错误传播。
 - project 测试覆盖 `__has_include` 后新增头文件、同名头文件遮蔽、选择性重建、传递头文件、内容相同大小/时间戳变化、缺失依赖恢复、旧状态迁移、共享依赖去重和项目外依赖拒绝。
 - project 测试以 `--jobs=2` 并行编译两个产生警告的单元，验证用户输出回调不并发重入且诊断/结果顺序稳定。
@@ -96,7 +98,7 @@
 - 项目事件已包含 target、unit、cached/compiled、link、state saved 和 target completed 信息；单文件构建阶段仍较粗。
 - project.cpp 已拆为 `project_json` 70 行、`project_model` 234 行、`project_templates` 173 行、`project_state` 190 行、`project_workspace` 51 行、`project_build_plan` 140 行、`project_dependencies` 295 行、`project_compile` 139 行、`project_progress` 66 行、`project_build_task` 69 行、`project_build` 496 行；公共 project.hpp 保持兼容。
 - `project_state` 负责 schema v2 状态和原子保存；`project_dependencies` 负责路径集合、唯一文件签名、缓存与稳定性校验；`project_compile` 负责有界并行单元执行；`project_progress` 负责富进度计数与串行回调；`project_build` 保留目标循环、链接和状态编排。
-- `ProcessResult`、`ToolchainInfo` 与旧文本 API 继续兼容，新应用/构建 DTO 已提供稳定 ErrorCode；后续按调用方需要继续迁移细分类。
+- `ProcessResult` 与 `ToolchainInfo` 已提供稳定错误分类并保留旧文本兼容；剩余主要旧接口是 `ToolchainRegistry` 的 bool/string 变异方法。
 - `project_build.cpp` 已不再包含 GCC 工具/选项、depfile 解析或直接进程调用，只保留目标规划、并行调度调用、结果合并、状态提交和事件编排；当前 496 行。
 - CLI 已拆为 dispatcher、command support、toolchain、build/run、project 五个实现文件；最大文件 `build_commands.cpp` 318 行，单一 `commands.cpp` 从 828 行降至 28 行。
 - `crystal_application` 按用例拆为 `workbench_session.cpp` 56 行、`workbench_projects.cpp` 100 行和 `workbench_toolchains.cpp` 422 行。

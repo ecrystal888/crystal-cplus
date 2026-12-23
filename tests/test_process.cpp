@@ -20,6 +20,7 @@ using crystal::ide::ProcessRunner;
 using crystal::ide::ProcessInputBuffer;
 using crystal::ide::ProcessResult;
 using crystal::ide::ProcessTerminationReason;
+using crystal::ide::ErrorCode;
 using crystal::ide::quote_windows_argument;
 
 namespace {
@@ -110,6 +111,7 @@ RP_TEST("process") {
     RP_REQUIRE(timeout.timed_out);
     RP_REQUIRE(
         timeout.termination_reason == ProcessTerminationReason::timed_out);
+    RP_REQUIRE(timeout.error_code == ErrorCode::process_timeout);
 
     const auto cancellation = std::make_shared<std::atomic_bool>(false);
     ProcessResult cancelled;
@@ -129,6 +131,7 @@ RP_TEST("process") {
     RP_REQUIRE(cancelled.started);
     RP_REQUIRE(
         cancelled.termination_reason == ProcessTerminationReason::cancelled);
+    RP_REQUIRE(cancelled.error_code == ErrorCode::cancelled);
     RP_REQUIRE(cancel_elapsed < std::chrono::seconds(2));
 
     ProcessRequest truncation_request{
@@ -146,12 +149,28 @@ RP_TEST("process") {
         .executable = std::filesystem::path(L"this-executable-does-not-exist-7f4692.exe"),
     });
     RP_REQUIRE(!missing.started);
+    RP_REQUIRE(missing.error_code == ErrorCode::invalid_argument);
     RP_REQUIRE(!missing.error_message.empty());
+
+    const auto absolute_missing = ProcessRunner::run(ProcessRequest{
+        .executable = std::filesystem::temp_directory_path()
+            / L"crystal-no-such-executable-7f4692.exe",
+    });
+    RP_REQUIRE(!absolute_missing.started);
+    RP_REQUIRE(absolute_missing.error_code == ErrorCode::not_found);
 
     const auto relative = ProcessRunner::run(ProcessRequest{
         .executable = std::filesystem::path(L"cmake.exe"),
     });
     RP_REQUIRE(!relative.started);
+    RP_REQUIRE(relative.error_code == ErrorCode::invalid_argument);
+    const auto missing_working_directory = ProcessRunner::run(ProcessRequest{
+        .executable = std::filesystem::path(CRYSTAL_TEST_CMAKE),
+        .working_directory = std::filesystem::temp_directory_path()
+            / L"crystal-no-such-directory-7f4692",
+    });
+    RP_REQUIRE(!missing_working_directory.started);
+    RP_REQUIRE(missing_working_directory.error_code == ErrorCode::not_found);
     RP_REQUIRE(
         relative.error_message.find("absolute path") != std::string::npos);
 

@@ -187,10 +187,16 @@ bool ToolchainInfo::complete() const noexcept {
 
 ToolchainInfo probe_toolchain(const std::filesystem::path& root) {
     ToolchainInfo info;
+    if (root.empty()) {
+        info.error_code = ErrorCode::invalid_argument;
+        info.probe_errors.emplace_back("toolchain root is empty");
+        return info;
+    }
     std::error_code filesystem_error;
     info.root = std::filesystem::absolute(root, filesystem_error).lexically_normal();
     if (filesystem_error) {
         info.root = root.lexically_normal();
+        info.error_code = ErrorCode::io_error;
         info.probe_errors.push_back(
             "cannot resolve toolchain root: " + filesystem_error.message());
         return info;
@@ -243,6 +249,9 @@ ToolchainInfo probe_toolchain(const std::filesystem::path& root) {
     } else {
         probe_version(*info.windres, info.windres_version, info.probe_errors, "windres");
     }
+    if (!info.ready() || !info.probe_errors.empty()) {
+        info.error_code = ErrorCode::toolchain_unavailable;
+    }
     return info;
 }
 
@@ -253,6 +262,12 @@ std::string toolchain_json(const ToolchainInfo& info) {
     append_json_string(output, path_utf8(info.root));
     output << ",\n  \"ready\": " << (info.ready() ? "true" : "false");
     output << ",\n  \"complete\": " << (info.complete() ? "true" : "false");
+    output << ",\n  \"errorCode\": ";
+    if (info.error_code) {
+        append_json_string(output, error_code_name(*info.error_code));
+    } else {
+        output << "null";
+    }
     output << ",\n  \"tools\": {\n";
     const auto append_path = [&output](std::string_view name,
                                       const std::optional<std::filesystem::path>& path,
