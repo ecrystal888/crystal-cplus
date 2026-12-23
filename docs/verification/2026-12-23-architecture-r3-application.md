@@ -2,7 +2,7 @@
 
 - Debug CTest：9/9 通过
 - Release CTest：9/9 通过
-- Release 两次清洁构建 SHA-256：`A7035E991E830105AAF61067AA59045E248AEDFEDB8C7EE0D6597849B34EF0D2`
+- Release 两次清洁构建 SHA-256：`641DCA094DB0D53C063A14879F3A471280E2360C2C5E1AF72C96C1C686653197`
 
 ## 新增应用层目标
 
@@ -47,5 +47,6 @@
 - toolchain registry 管理和单程序 run 仍直接调用具体服务，后续可继续收口到应用端口。
 - 固定 worker pool 已替代每任务 worker+monitor 结构；scheduler 销毁时取消活动/等待任务并停止 worker。
 - 项目事件已包含 target、unit、cached/compiled、link、state saved 和 target completed 信息；单文件构建阶段仍较粗。
-- project.cpp 仍约 953 行，尚未拆 build/state/workspace guard。
+- project.cpp 已拆为 `project_json` 121 行、`project_model` 233 行、`project_templates` 163 行、`project_build` 676 行；公共 project.hpp 保持兼容。
 - 旧结果 DTO 仍以字符串错误为主，新 API 已提供稳定 ErrorCode，后续逐步迁移。
+- `project_build.cpp` 仍包含状态签名、安全构建流程和任务包装，下一轮可继续拆 build state 与 executor。

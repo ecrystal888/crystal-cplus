@@ -50,6 +50,7 @@ crystal_workbench (INTERFACE composition facade)
 - TaskScheduler 已使用有界并发队列，默认上限 min(4, hardware_concurrency)，可显式配置。
 - TaskScheduler 已升级为固定 worker pool；wait_scheduled 与直接 start/wait 分离，排队任务不会抢跑创建线程。
 - ProjectBuildService 通过 TaskPhase 事件报告准备、目标、单元编译/缓存、链接、状态保存和目标完成；Scheduler 自动注入 TaskId。
+- `project.cpp` 已拆为 JSON storage、ProjectModel、ProjectTemplates 和 ProjectBuild 四个实现文件，公共 API 不变。
 
 ## 后续阶段
 

@@ -114,3 +114,5 @@ R3 执行器补充：TaskScheduler 已改为有界并发队列，默认 min(4, h
 R3 固定池补充：TaskScheduler 已改为固定 worker pool，AsyncOperation 支持 execute_inline/wait_scheduled，排队任务不会抢跑；CLI build/compile-run/project build 均经 Session/Scheduler。Debug/Release 9/9，Release 哈希 `39BB68A0F81D44023400D8FB93BCAF19CDA755592DFCA5F6F54BEF77FAA46170` 可复现。
 
 R3 事件补充：项目构建已发出准备、目标、单元编译/缓存、链接、状态保存和目标完成事件，Scheduler 注入 TaskId 并通过 drain_events 提供。固定 worker pool 与事件回归通过，Release 新哈希 `A7035E991E830105AAF61067AA59045E248AEDFEDB8C7EE0D6597849B34EF0D2` 可复现。
+
+R2 项目拆补充：project.cpp 已拆为 project_json、project_model、project_templates、project_build，最大文件从 1004 行降至 676 行。固定 worker pool、细粒度事件和 CLI Session 调度保持通过；Release 哈希 `641DCA094DB0D53C063A14879F3A471280E2360C2C5E1AF72C96C1C686653197` 可复现。

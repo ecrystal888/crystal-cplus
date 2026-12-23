@@ -56,7 +56,8 @@ foreach(portable_file IN ITEMS
     src/workbench/compiler_tasks.cpp
     src/workbench/toolchain.cpp
     src/workbench/toolchain_registry.cpp
-    src/workbench/project.cpp
+    src/workbench/project_build.cpp
+    src/workbench/project_model.cpp
     src/cli/main.cpp
     src/cli/commands.cpp
 )

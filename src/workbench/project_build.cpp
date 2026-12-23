@@ -1,30 +1,30 @@
 #include "crystal/ide/project.hpp"
 
 #include "crystal/ide/toolchain.hpp"
+#include "async_operation.hpp"
 #include "path_codec.hpp"
 #include "platform_adapter.hpp"
-#include "async_operation.hpp"
-
-#include <nlohmann/json.hpp>
+#include "project_json.hpp"
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <cctype>
+#include <filesystem>
 #include <fstream>
 #include <map>
 #include <sstream>
-#include <type_traits>
-
+#include <utility>
 
 namespace crystal::ide {
 
 namespace {
-
-using Json = nlohmann::json;
+using detail::Json;
 using detail::is_ascii;
-using detail::path_from_utf8;
+using detail::json_depth_limit;
 using detail::path_utf8;
+using detail::read_json_file;
+using detail::state_file_limit;
+using detail::write_json_atomic;
 
 std::string lowercase(std::string value) {
     std::transform(value.begin(), value.end(), value.begin(), [](unsigned char character) {
@@ -32,186 +32,6 @@ std::string lowercase(std::string value) {
     });
     return value;
 }
-
-bool valid_identifier(const std::string& value) {
-    return !value.empty()
-        && std::all_of(value.begin(), value.end(), [](unsigned char character) {
-               return std::isalnum(character) != 0 || character == '_'
-                   || character == '-' || character == '.';
-           });
-}
-
-bool validate_relative_path(const std::string& value, std::string& error) {
-    const std::filesystem::path path = path_from_utf8(value);
-    if (path.empty() || path.is_absolute() || path.has_root_name()
-        || path.has_root_directory()) {
-        error = "project path must be relative: " + value;
-        return false;
-    }
-    for (const auto& component : path) {
-        if (component == "..") {
-            error = "project path cannot escape the project root: " + value;
-            return false;
-        }
-    }
-    return true;
-}
-
-bool validate_contained_path(
-    const std::filesystem::path& root,
-    const std::filesystem::path& candidate,
-    std::string& error) {
-    return platform::validate_contained_path(root, candidate, error);
-}
-
-bool ensure_safe_directory(
-    const std::filesystem::path& root,
-    const std::filesystem::path& directory,
-    std::string& error) {
-    return platform::ensure_safe_directory(root, directory, error);
-}
-
-Json target_to_json(const ProjectTarget& target) {
-    return {
-        {"name", target.name},
-        {"type", project_target_type_name(target.type)},
-        {"sourceFiles", target.source_files},
-        {"includeDirectories", target.include_directories},
-        {"definitions", target.definitions},
-        {"outputName", target.output_name},
-    };
-}
-
-std::optional<ProjectTargetType> parse_target_type(std::string value) {
-    value = lowercase(std::move(value));
-    if (value == "executable") {
-        return ProjectTargetType::executable;
-    }
-    if (value == "gui_executable") {
-        return ProjectTargetType::gui_executable;
-    }
-    if (value == "static_library") {
-        return ProjectTargetType::static_library;
-    }
-    if (value == "shared_library") {
-        return ProjectTargetType::shared_library;
-    }
-    return std::nullopt;
-}
-
-bool write_json_atomic(
-    const std::filesystem::path& path,
-    const Json& document,
-    std::string& error) {
-    std::error_code filesystem_error;
-    if (!path.parent_path().empty()) {
-        std::filesystem::create_directories(path.parent_path(), filesystem_error);
-    }
-    if (filesystem_error) {
-        error = "cannot create JSON directory: " + filesystem_error.message();
-        return false;
-    }
-    static std::atomic<unsigned long long> sequence{0};
-    std::filesystem::path temporary = path;
-    temporary += std::filesystem::path(
-        ".tmp." + std::to_string(sequence.fetch_add(1)));
-    {
-        std::ofstream output(temporary, std::ios::binary | std::ios::trunc);
-        if (!output) {
-            error = "cannot create temporary JSON file";
-            return false;
-        }
-        output << document.dump(2) << '\n';
-        output.flush();
-        if (!output) {
-            error = "cannot write JSON file";
-            return false;
-        }
-    }
-    if (!platform::replace_file(temporary, path, error)) {
-        std::filesystem::remove(temporary, filesystem_error);
-        return false;
-    }
-    return true;
-}
-
-bool json_depth_within(std::string_view text, std::size_t maximum_depth) {
-    std::size_t depth = 0;
-    bool in_string = false;
-    bool escaped = false;
-    for (const char character : text) {
-        if (in_string) {
-            if (escaped) {
-                escaped = false;
-            } else if (character == '\\') {
-                escaped = true;
-            } else if (character == '"') {
-                in_string = false;
-            }
-            continue;
-        }
-        if (character == '"') {
-            in_string = true;
-        } else if (character == '{' || character == '[') {
-            ++depth;
-            if (depth > maximum_depth) {
-                return false;
-            }
-        } else if (character == '}' || character == ']') {
-            if (depth == 0) {
-                return false;
-            }
-            --depth;
-        }
-    }
-    return depth == 0 && !in_string;
-}
-
-bool read_json_file(
-    const std::filesystem::path& path,
-    std::uintmax_t maximum_bytes,
-    std::size_t maximum_depth,
-    Json& document,
-    std::string& error) {
-    std::error_code filesystem_error;
-    const std::uintmax_t size = std::filesystem::file_size(path, filesystem_error);
-    if (filesystem_error) {
-        error = "cannot inspect JSON file size: " + filesystem_error.message();
-        return false;
-    }
-    if (size > maximum_bytes) {
-        error = "JSON file exceeds size limit";
-        return false;
-    }
-    std::ifstream input(path, std::ios::binary);
-    if (!input) {
-        error = "cannot open JSON file";
-        return false;
-    }
-    std::string text(static_cast<std::size_t>(size), '\0');
-    if (size != 0) {
-        input.read(text.data(), static_cast<std::streamsize>(size));
-    }
-    if (!input && !input.eof()) {
-        error = "cannot read JSON file";
-        return false;
-    }
-    if (!json_depth_within(text, maximum_depth)) {
-        error = "JSON nesting exceeds limit or is malformed";
-        return false;
-    }
-    try {
-        document = Json::parse(text);
-        return true;
-    } catch (const std::exception& exception) {
-        error = exception.what();
-        return false;
-    }
-}
-
-constexpr std::uintmax_t project_file_limit = 1024U * 1024U;
-constexpr std::uintmax_t state_file_limit = 16U * 1024U * 1024U;
-constexpr std::size_t json_depth_limit = 64;
 
 class ProjectBuildLock final {
 public:
@@ -227,55 +47,6 @@ public:
 private:
     platform::FileLock lock_;
 };
-
-std::vector<ProjectTarget> parse_targets(
-    const Json& targets,
-    std::string& error) {
-    std::vector<ProjectTarget> parsed;
-    if (!targets.is_array()) {
-        error = "project targets must be an array";
-        return {};
-    }
-    for (const Json& item : targets) {
-        ProjectTarget target;
-        target.name = item.value("name", "");
-        if (!valid_identifier(target.name)) {
-            error = "invalid project target name: " + target.name;
-            return {};
-        }
-        const auto type = parse_target_type(item.value("type", ""));
-        if (!type) {
-            error = "unknown project target type";
-            return {};
-        }
-        target.type = *type;
-        target.source_files = item.value("sourceFiles", std::vector<std::string>{});
-        target.include_directories =
-            item.value("includeDirectories", std::vector<std::string>{});
-        target.definitions = item.value("definitions", std::vector<std::string>{});
-        target.output_name = item.value("outputName", "");
-        if (target.source_files.empty()) {
-            error = "project target has no source files: " + target.name;
-            return {};
-        }
-        if (!target.output_name.empty() && !valid_identifier(target.output_name)) {
-            error = "invalid output name for target " + target.name;
-            return {};
-        }
-        for (const std::string& source : target.source_files) {
-            if (!validate_relative_path(source, error)) {
-                return {};
-            }
-        }
-        for (const std::string& include : target.include_directories) {
-            if (!validate_relative_path(include, error)) {
-                return {};
-            }
-        }
-        parsed.push_back(std::move(target));
-    }
-    return parsed;
-}
 
 long long source_timestamp(const std::filesystem::path& path, std::string& error) {
     std::error_code filesystem_error;
@@ -451,105 +222,6 @@ bool profile_for(
 
 }  // namespace
 
-const char* project_target_type_name(ProjectTargetType type) {
-    switch (type) {
-    case ProjectTargetType::executable:
-        return "executable";
-    case ProjectTargetType::gui_executable:
-        return "gui_executable";
-    case ProjectTargetType::static_library:
-        return "static_library";
-    case ProjectTargetType::shared_library:
-        return "shared_library";
-    }
-    return "executable";
-}
-
-bool ProjectFile::load_from_file(
-    const std::filesystem::path& path,
-    std::string& error) {
-    try {
-        Json document;
-        if (!read_json_file(
-                path, project_file_limit, json_depth_limit, document, error)) {
-            return false;
-        }
-        schema_version = document.value("schemaVersion", 0);
-        if (schema_version != 1) {
-            error = "unsupported project schema version";
-            return false;
-        }
-        name = document.at("name").get<std::string>();
-        if (name.empty()) {
-            error = "project name is empty";
-            return false;
-        }
-        targets = parse_targets(document.at("targets"), error);
-        if (!error.empty()) {
-            return false;
-        }
-        std::vector<std::string> names;
-        for (const auto& target : targets) {
-            if (std::find(names.begin(), names.end(), target.name) != names.end()) {
-                error = "duplicate project target name: " + target.name;
-                return false;
-            }
-            names.push_back(target.name);
-        }
-        std::error_code filesystem_error;
-        root = std::filesystem::weakly_canonical(
-            std::filesystem::absolute(path, filesystem_error).parent_path(),
-            filesystem_error);
-        if (filesystem_error || root.empty()) {
-            error = "cannot resolve project root: " + filesystem_error.message();
-            return false;
-        }
-        return true;
-    } catch (const std::exception& exception) {
-        error = std::string("invalid project file: ") + exception.what();
-        return false;
-    }
-}
-
-bool ProjectFile::save_to_file(
-    const std::filesystem::path& path,
-    std::string& error) const {
-    Json targets_json = Json::array();
-    for (const ProjectTarget& target : targets) {
-        targets_json.push_back(target_to_json(target));
-    }
-    return write_json_atomic(
-        path,
-        Json{
-            {"schemaVersion", schema_version},
-            {"name", name},
-            {"targets", targets_json},
-        },
-        error);
-}
-
-const ProjectTarget* ProjectFile::find_target(const std::string& target_name) const {
-    const auto iterator = std::find_if(
-        targets.begin(), targets.end(), [&target_name](const auto& target) {
-            return target.name == target_name;
-        });
-    return iterator == targets.end() ? nullptr : &*iterator;
-}
-
-std::filesystem::path ProjectFile::resolve_project_path(
-    const std::string& relative,
-    std::string& error) const {
-    if (!validate_relative_path(relative, error)) {
-        return {};
-    }
-    const std::filesystem::path candidate =
-        (root / path_from_utf8(relative)).lexically_normal();
-    if (!validate_contained_path(root, candidate, error)) {
-        return {};
-    }
-    return candidate;
-}
-
 ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request) {
     ProjectBuildResult result;
     ProjectFile project;
@@ -600,7 +272,7 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
         }
         const std::filesystem::path target_directory = build_root / target.name;
         const std::filesystem::path object_directory = target_directory / "obj";
-        if (!ensure_safe_directory(project.root, object_directory, target_result.error_message)) {
+        if (!platform::ensure_safe_directory(project.root, object_directory, target_result.error_message)) {
             all_success = false;
             result.targets.push_back(std::move(target_result));
             continue;
