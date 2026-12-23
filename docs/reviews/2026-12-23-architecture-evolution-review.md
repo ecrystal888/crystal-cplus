@@ -102,3 +102,5 @@ flowchart TB
 本轮完成 R0 与部分 R2；project build/state/CLI 继续拆分和 R3 应用层统一任务仍是下一阶段。
 
 R1 后续补充：Win32 文件身份、原子替换、安全目录、重解析点、树扫描、随机临时目录、跨进程锁和宽字符转换均已迁入 `crystal_platform`；compiler/project/toolchain/CLI 不再包含 `<windows.h>`，architecture guard 已扩展为禁止平台泄漏。R0、R1 均通过 Debug/Release 8/8。
+
+R2/R3 补充：CLI 组合根缩为 23 行，命令迁入 `commands.cpp`；BuildTask/CompileAndRunTask 共用 `AsyncOperation<Result>`，新增 ProjectBuildTask，取消链支持 `std::stop_token` 并保留 atomic 兼容。Debug/Release 8/8，Release 哈希再次复现。TaskScheduler、WorkbenchSession、稳定 ErrorCode 和 `std::expected` 是下一轮应用层工作。

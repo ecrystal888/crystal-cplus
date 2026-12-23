@@ -10,6 +10,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -42,6 +43,7 @@ struct ProcessRequest {
     std::string standard_input{};
     std::shared_ptr<ProcessInputBuffer> input_stream{};
     std::shared_ptr<std::atomic_bool> cancellation{};
+    std::stop_token stop_token{};
     ProcessOutputCallback on_standard_output{};
     ProcessOutputCallback on_standard_error{};
     std::uint32_t timeout_milliseconds{0};

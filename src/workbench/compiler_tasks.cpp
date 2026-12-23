@@ -1,9 +1,19 @@
 #include "crystal/ide/compiler.hpp"
 
+#include "async_operation.hpp"
+
 #include <exception>
-#include <utility>
 
 namespace crystal::ide {
+
+namespace {
+
+bool build_cancelled(const BuildResult& result, std::stop_token token) {
+    return token.stop_requested()
+        || result.process.termination_reason == ProcessTerminationReason::cancelled;
+}
+
+}  // namespace
 
 CompileAndRunResult CompileAndRunService::run(const CompileAndRunRequest& request) {
     CompileAndRunResult result;
@@ -17,6 +27,9 @@ CompileAndRunResult CompileAndRunService::run(const CompileAndRunRequest& reques
     }
     build_request.cancellation = cancellation;
     run_request.cancellation = cancellation;
+    if (build_request.stop_token.stop_possible()) {
+        run_request.stop_token = build_request.stop_token;
+    }
 
     result.build = CompilerService::build(build_request);
     if (!result.build.success) {
@@ -25,7 +38,8 @@ CompileAndRunResult CompileAndRunService::run(const CompileAndRunRequest& reques
                                  : result.build.error_message;
         return result;
     }
-    if (cancellation->load()) {
+    if (cancellation->load()
+        || build_request.stop_token.stop_requested()) {
         result.error_message = "task cancelled before program execution";
         return result;
     }
@@ -51,229 +65,108 @@ CompileAndRunResult CompileAndRunService::run(const CompileAndRunRequest& reques
     return result;
 }
 
-struct BuildTask::State {
-    mutable std::mutex mutex;
-    std::condition_variable condition;
-    BuildRequest request;
-    std::shared_ptr<std::atomic_bool> cancellation =
-        std::make_shared<std::atomic_bool>(false);
-    BuildTaskStatus status{BuildTaskStatus::pending};
-    std::optional<BuildResult> result;
+struct BuildTask::Impl final {
+    explicit Impl(BuildRequest request)
+        : operation([request = std::move(request)](std::stop_token token) mutable {
+              request.stop_token = token;
+              detail::AsyncOutcome<BuildResult> outcome;
+              try {
+                  outcome.result = CompilerService::build(request);
+                  outcome.succeeded = outcome.result.success;
+                  outcome.cancelled = build_cancelled(outcome.result, token);
+              } catch (const std::exception& error) {
+                  outcome.result.error_message =
+                      std::string("build task failed: ") + error.what();
+                  outcome.succeeded = false;
+              }
+              return outcome;
+          }) {}
+
+    detail::AsyncOperation<BuildResult> operation;
 };
 
-namespace {
-
-bool task_finished(BuildTaskStatus status) {
-    return status == BuildTaskStatus::succeeded
-        || status == BuildTaskStatus::failed
-        || status == BuildTaskStatus::cancelled;
-}
-
-}  // namespace
-
 BuildTask::BuildTask(BuildRequest request)
-    : state_(std::make_shared<State>()) {
-    state_->request = std::move(request);
-}
+    : impl_(std::make_shared<Impl>(std::move(request))) {}
 
-BuildTask::~BuildTask() {
-    cancel();
-}
+BuildTask::~BuildTask() = default;
 
 bool BuildTask::start() {
-    {
-        const std::lock_guard lock(state_->mutex);
-        if (state_->status != BuildTaskStatus::pending) {
-            return false;
-        }
-        state_->status = BuildTaskStatus::running;
-        state_->request.cancellation = state_->cancellation;
-    }
-    try {
-        worker_ = std::jthread([state = state_]() {
-            BuildResult build = CompilerService::build(state->request);
-            const bool cancelled = state->cancellation->load()
-                                || build.process.termination_reason
-                                       == ProcessTerminationReason::cancelled;
-            const BuildTaskStatus status = cancelled
-                                             ? BuildTaskStatus::cancelled
-                                             : (build.success
-                                                    ? BuildTaskStatus::succeeded
-                                                    : BuildTaskStatus::failed);
-            {
-                const std::lock_guard lock(state->mutex);
-                state->result = std::move(build);
-                state->status = status;
-            }
-            state->condition.notify_all();
-        });
-    } catch (const std::exception& error) {
-        BuildResult result;
-        result.error_message = "cannot start build worker: " + std::string(error.what());
-        {
-            const std::lock_guard lock(state_->mutex);
-            state_->result = std::move(result);
-            state_->status = BuildTaskStatus::failed;
-        }
-        state_->condition.notify_all();
-        return false;
-    }
-    return true;
+    return impl_->operation.start();
 }
 
 void BuildTask::cancel() {
-    bool notify = false;
-    {
-        const std::lock_guard lock(state_->mutex);
-        state_->cancellation->store(true);
-        if (state_->status == BuildTaskStatus::pending) {
-            BuildResult result;
-            result.error_message = "build cancelled before start";
-            state_->result = std::move(result);
-            state_->status = BuildTaskStatus::cancelled;
-            notify = true;
-        }
-    }
-    if (notify) {
-        state_->condition.notify_all();
-    }
+    impl_->operation.cancel();
 }
 
 BuildTaskStatus BuildTask::status() const {
-    const std::lock_guard lock(state_->mutex);
-    return state_->status;
+    return impl_->operation.status();
 }
 
 bool BuildTask::finished() const {
-    return task_finished(status());
+    return impl_->operation.finished();
 }
 
 std::optional<BuildResult> BuildTask::result() const {
-    const std::lock_guard lock(state_->mutex);
-    return state_->result;
+    return impl_->operation.result();
 }
 
 BuildResult BuildTask::wait() {
-    {
-        std::unique_lock lock(state_->mutex);
-        if (state_->status == BuildTaskStatus::pending) {
-            lock.unlock();
-            start();
-            lock.lock();
-        }
-        state_->condition.wait(lock, [this]() {
-            return task_finished(state_->status);
-        });
-        return state_->result.value_or(BuildResult{});
-    }
+    return impl_->operation.wait();
 }
 
-struct CompileAndRunTask::State {
-    mutable std::mutex mutex;
-    std::condition_variable condition;
-    CompileAndRunRequest request;
-    std::shared_ptr<std::atomic_bool> cancellation =
-        std::make_shared<std::atomic_bool>(false);
-    BuildTaskStatus status{BuildTaskStatus::pending};
-    std::optional<CompileAndRunResult> result;
+struct CompileAndRunTask::Impl final {
+    explicit Impl(CompileAndRunRequest request)
+        : operation([request = std::move(request)](std::stop_token token) mutable {
+              request.build.stop_token = token;
+              request.run.stop_token = token;
+              detail::AsyncOutcome<CompileAndRunResult> outcome;
+              try {
+                  outcome.result = CompileAndRunService::run(request);
+                  outcome.succeeded = outcome.result.success;
+                  outcome.cancelled = token.stop_requested()
+                                   || (outcome.result.run
+                                       && outcome.result.run->termination_reason
+                                              == ProcessTerminationReason::cancelled)
+                                   || outcome.result.build.process.termination_reason
+                                          == ProcessTerminationReason::cancelled;
+              } catch (const std::exception& error) {
+                  outcome.result.error_message =
+                      std::string("compile-and-run task failed: ") + error.what();
+                  outcome.succeeded = false;
+              }
+              return outcome;
+          }) {}
+
+    detail::AsyncOperation<CompileAndRunResult> operation;
 };
 
 CompileAndRunTask::CompileAndRunTask(CompileAndRunRequest request)
-    : state_(std::make_shared<State>()) {
-    state_->request = std::move(request);
-}
+    : impl_(std::make_shared<Impl>(std::move(request))) {}
 
-CompileAndRunTask::~CompileAndRunTask() {
-    cancel();
-}
+CompileAndRunTask::~CompileAndRunTask() = default;
 
 bool CompileAndRunTask::start() {
-    {
-        const std::lock_guard lock(state_->mutex);
-        if (state_->status != BuildTaskStatus::pending) {
-            return false;
-        }
-        state_->status = BuildTaskStatus::running;
-        state_->request.build.cancellation = state_->cancellation;
-        state_->request.run.cancellation = state_->cancellation;
-    }
-    try {
-        worker_ = std::jthread([state = state_]() {
-            CompileAndRunResult operation =
-                CompileAndRunService::run(state->request);
-            const bool cancelled = state->cancellation->load();
-            const BuildTaskStatus status = cancelled
-                                             ? BuildTaskStatus::cancelled
-                                             : (operation.success
-                                                    ? BuildTaskStatus::succeeded
-                                                    : BuildTaskStatus::failed);
-            {
-                const std::lock_guard lock(state->mutex);
-                state->result = std::move(operation);
-                state->status = status;
-            }
-            state->condition.notify_all();
-        });
-    } catch (const std::exception& error) {
-        CompileAndRunResult result;
-        result.error_message =
-            "cannot start compile-and-run worker: " + std::string(error.what());
-        {
-            const std::lock_guard lock(state_->mutex);
-            state_->result = std::move(result);
-            state_->status = BuildTaskStatus::failed;
-        }
-        state_->condition.notify_all();
-        return false;
-    }
-    return true;
+    return impl_->operation.start();
 }
 
 void CompileAndRunTask::cancel() {
-    bool notify = false;
-    {
-        const std::lock_guard lock(state_->mutex);
-        state_->cancellation->store(true);
-        if (state_->status == BuildTaskStatus::pending) {
-            CompileAndRunResult result;
-            result.error_message = "compile-and-run cancelled before start";
-            state_->result = std::move(result);
-            state_->status = BuildTaskStatus::cancelled;
-            notify = true;
-        }
-    }
-    if (notify) {
-        state_->condition.notify_all();
-    }
+    impl_->operation.cancel();
 }
 
 BuildTaskStatus CompileAndRunTask::status() const {
-    const std::lock_guard lock(state_->mutex);
-    return state_->status;
+    return impl_->operation.status();
 }
 
 bool CompileAndRunTask::finished() const {
-    return task_finished(status());
+    return impl_->operation.finished();
 }
 
 std::optional<CompileAndRunResult> CompileAndRunTask::result() const {
-    const std::lock_guard lock(state_->mutex);
-    return state_->result;
+    return impl_->operation.result();
 }
 
 CompileAndRunResult CompileAndRunTask::wait() {
-    {
-        std::unique_lock lock(state_->mutex);
-        if (state_->status == BuildTaskStatus::pending) {
-            lock.unlock();
-            start();
-            lock.lock();
-        }
-        state_->condition.wait(lock, [this]() {
-            return task_finished(state_->status);
-        });
-        return state_->result.value_or(CompileAndRunResult{});
-    }
+    return impl_->operation.wait();
 }
 
 }  // namespace crystal::ide

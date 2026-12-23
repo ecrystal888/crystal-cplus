@@ -43,6 +43,8 @@ crystal_workbench (INTERFACE composition facade)
 - `nlohmann/json` 只作为 toolchain/project 目标的私有构建依赖。
 - `bcrypt` 只由 compiler adapter 私有链接；`kernel32` 和线程由 platform 暴露。
 - R1：文件身份、原子替换、安全目录、重解析点、树扫描、随机临时目录、跨进程锁和路径编码已收口到 `crystal_platform`；业务源码不再包含 `<windows.h>`。
+- R2：CLI main 缩为入口，业务命令移到 `commands.cpp`；compiler、toolchain、project 的主要职责继续拆分。
+- R3 基础：统一 `TaskStatus/TaskPhase`、`AsyncOperation<Result>`、`std::stop_token` 和 `ProjectBuildTask`；Build/CompileRun/ProjectBuild 不再各自实现线程状态机。
 
 ## 后续阶段
 

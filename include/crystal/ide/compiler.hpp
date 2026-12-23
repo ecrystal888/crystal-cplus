@@ -2,6 +2,7 @@
 
 #include "crystal/ide/diagnostics.hpp"
 #include "crystal/ide/process.hpp"
+#include "crystal/ide/task.hpp"
 
 #include <atomic>
 #include <condition_variable>
@@ -29,6 +30,7 @@ struct BuildRequest {
     std::vector<std::string> compiler_arguments{};
     std::filesystem::path working_directory{};
     std::shared_ptr<std::atomic_bool> cancellation{};
+    std::stop_token stop_token{};
     ProcessOutputCallback on_standard_output{};
     ProcessOutputCallback on_standard_error{};
     bool use_profile_arguments{false};
@@ -55,6 +57,7 @@ struct RunRequest {
     std::string standard_input{};
     std::shared_ptr<ProcessInputBuffer> input_stream{};
     std::shared_ptr<std::atomic_bool> cancellation{};
+    std::stop_token stop_token{};
     ProcessOutputCallback on_standard_output{};
     ProcessOutputCallback on_standard_error{};
     std::uint32_t timeout_milliseconds{60U * 1000U};
@@ -82,13 +85,7 @@ public:
     [[nodiscard]] static CompileAndRunResult run(const CompileAndRunRequest& request);
 };
 
-enum class BuildTaskStatus {
-    pending,
-    running,
-    succeeded,
-    failed,
-    cancelled,
-};
+using BuildTaskStatus = TaskStatus;
 
 class BuildTask final {
 public:
@@ -105,9 +102,8 @@ public:
     [[nodiscard]] BuildResult wait();
 
 private:
-    struct State;
-    std::shared_ptr<State> state_;
-    std::jthread worker_;
+    struct Impl;
+    std::shared_ptr<Impl> impl_;
 };
 
 class CompileAndRunTask final {
@@ -125,9 +121,8 @@ public:
     [[nodiscard]] CompileAndRunResult wait();
 
 private:
-    struct State;
-    std::shared_ptr<State> state_;
-    std::jthread worker_;
+    struct Impl;
+    std::shared_ptr<Impl> impl_;
 };
 
 }  // namespace crystal::ide

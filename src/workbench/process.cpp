@@ -516,7 +516,8 @@ ProcessResult ProcessRunner::run(const ProcessRequest& request) {
             termination = ProcessTerminationReason::wait_failed;
             break;
         }
-        if (request.cancellation && request.cancellation->load()) {
+        if ((request.cancellation && request.cancellation->load())
+            || request.stop_token.stop_requested()) {
             termination = ProcessTerminationReason::cancelled;
             break;
         }

@@ -17,10 +17,12 @@ using crystal::ide::BuildConfiguration;
 using crystal::ide::ProgramRunner;
 using crystal::ide::ProjectBuildRequest;
 using crystal::ide::ProjectBuildService;
+using crystal::ide::ProjectBuildTask;
 using crystal::ide::ProjectFile;
 using crystal::ide::RunRequest;
 using crystal::ide::ToolchainRegistry;
 using crystal::ide::ToolchainSource;
+using crystal::ide::TaskStatus;
 
 namespace {
 
@@ -89,6 +91,17 @@ RP_TEST("project") {
     RP_REQUIRE(second.success);
     RP_REQUIRE_EQ(second.targets[0].rebuilt_units.size(), std::size_t{0});
     RP_REQUIRE_EQ(second.targets[0].skipped_units.size(), std::size_t{2});
+
+    ProjectBuildTask background_task(request);
+    RP_REQUIRE(background_task.status() == TaskStatus::pending);
+    RP_REQUIRE(background_task.start());
+    const auto background_result = background_task.wait();
+    RP_REQUIRE(background_task.status() == TaskStatus::succeeded);
+    RP_REQUIRE(background_result.success);
+    ProjectBuildTask cancelled_task(request);
+    cancelled_task.cancel();
+    RP_REQUIRE(cancelled_task.status() == TaskStatus::cancelled);
+    RP_REQUIRE(!cancelled_task.wait().success);
 
     append_file(projects / "console/include/greeting.hpp", "// header change\n");
     const auto after_header = ProjectBuildService::build(request);

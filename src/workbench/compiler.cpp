@@ -337,6 +337,7 @@ BuildResult CompilerService::build(const BuildRequest& request) {
     process_request.arguments = std::move(arguments);
     process_request.working_directory = compiler_working_directory;
     process_request.cancellation = request.cancellation;
+    process_request.stop_token = request.stop_token;
     process_request.on_standard_output = request.on_standard_output;
     process_request.on_standard_error = request.on_standard_error;
     process_request.timeout_milliseconds = request.timeout_milliseconds;
@@ -391,6 +392,7 @@ ProcessResult ProgramRunner::run(const RunRequest& request) {
         .standard_input = request.standard_input,
         .input_stream = request.input_stream,
         .cancellation = request.cancellation,
+        .stop_token = request.stop_token,
         .on_standard_output = request.on_standard_output,
         .on_standard_error = request.on_standard_error,
         .timeout_milliseconds = request.timeout_milliseconds,

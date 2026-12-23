@@ -110,7 +110,10 @@ foreach(crystal_library IN ITEMS
     crystal_configure_warnings(${crystal_library})
 endforeach()
 
-add_executable(crystal-cpp-ide src/cli/main.cpp)
+add_executable(crystal-cpp-ide
+    src/cli/commands.cpp
+    src/cli/main.cpp
+)
 target_link_libraries(crystal-cpp-ide PRIVATE crystal_workbench)
 target_compile_definitions(crystal-cpp-ide PRIVATE
     CRYSTAL_VERSION="${PROJECT_VERSION}"

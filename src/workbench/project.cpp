@@ -3,6 +3,7 @@
 #include "crystal/ide/toolchain.hpp"
 #include "path_codec.hpp"
 #include "platform_adapter.hpp"
+#include "async_operation.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -712,6 +713,7 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
             compile.use_profile_arguments = true;
             compile.compile_only = true;
             compile.cancellation = request.cancellation;
+            compile.stop_token = request.stop_token;
             compile.on_standard_output = request.on_standard_output;
             compile.on_standard_error = request.on_standard_error;
             compile.timeout_milliseconds = request.timeout_milliseconds;
@@ -798,6 +800,7 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
             }
             link.working_directory = target_directory;
             link.cancellation = request.cancellation;
+            link.stop_token = request.stop_token;
             link.on_standard_output = request.on_standard_output;
             link.on_standard_error = request.on_standard_error;
             link.timeout_milliseconds = request.timeout_milliseconds;
@@ -894,6 +897,57 @@ bool ProjectBuildService::clean(
         return false;
     }
     return true;
+}
+
+struct ProjectBuildTask::Impl final {
+    explicit Impl(ProjectBuildRequest request)
+        : operation([request = std::move(request)](std::stop_token token) mutable {
+              request.stop_token = token;
+              detail::AsyncOutcome<ProjectBuildResult> outcome;
+              try {
+                  outcome.result = ProjectBuildService::build(request);
+                  outcome.succeeded = outcome.result.success;
+                  outcome.cancelled = token.stop_requested()
+                                   || (request.cancellation
+                                       && request.cancellation->load());
+              } catch (const std::exception& error) {
+                  outcome.result.error_message =
+                      std::string("project build task failed: ") + error.what();
+                  outcome.succeeded = false;
+              }
+              return outcome;
+          }) {}
+
+    detail::AsyncOperation<ProjectBuildResult> operation;
+};
+
+ProjectBuildTask::ProjectBuildTask(ProjectBuildRequest request)
+    : impl_(std::make_shared<Impl>(std::move(request))) {}
+
+ProjectBuildTask::~ProjectBuildTask() = default;
+
+bool ProjectBuildTask::start() {
+    return impl_->operation.start();
+}
+
+void ProjectBuildTask::cancel() {
+    impl_->operation.cancel();
+}
+
+TaskStatus ProjectBuildTask::status() const {
+    return impl_->operation.status();
+}
+
+bool ProjectBuildTask::finished() const {
+    return impl_->operation.finished();
+}
+
+std::optional<ProjectBuildResult> ProjectBuildTask::result() const {
+    return impl_->operation.result();
+}
+
+ProjectBuildResult ProjectBuildTask::wait() {
+    return impl_->operation.wait();
 }
 
 }  // namespace crystal::ide

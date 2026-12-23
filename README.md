@@ -35,5 +35,6 @@ Crystal C++ IDE 是依据现有审查报告、PRD 和开发规则建立的 Windo
 - [架构专家评审与演进记录](docs/reviews/2026-12-23-architecture-evolution-review.md)
 - [G4A 前置验证记录](docs/verification/2026-12-23-crystal-g4a-prerequisites.md)
 - [R1 平台适配层验证](docs/verification/2026-12-23-architecture-r1-platform.md)
+- [R2/R3 架构演进验证](docs/verification/2026-12-23-architecture-r2-r3.md)
 - [原始行为审查与系统架构](review-output/01-审查报告与系统架构.md)
 - [产品需求文档](review-output/02-产品需求文档PRD.md)

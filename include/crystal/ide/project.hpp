@@ -63,6 +63,7 @@ struct ProjectBuildRequest {
     std::string toolchain_id;
     BuildConfiguration configuration{BuildConfiguration::release};
     std::shared_ptr<std::atomic_bool> cancellation{};
+    std::stop_token stop_token{};
     ProcessOutputCallback on_standard_output{};
     ProcessOutputCallback on_standard_error{};
     std::uint32_t timeout_milliseconds{120U * 1000U};
@@ -92,6 +93,25 @@ public:
     [[nodiscard]] static bool clean(
         const std::filesystem::path& project_file,
         std::string& error);
+};
+
+class ProjectBuildTask final {
+public:
+    explicit ProjectBuildTask(ProjectBuildRequest request);
+    ~ProjectBuildTask();
+    ProjectBuildTask(const ProjectBuildTask&) = delete;
+    ProjectBuildTask& operator=(const ProjectBuildTask&) = delete;
+
+    bool start();
+    void cancel();
+    [[nodiscard]] TaskStatus status() const;
+    [[nodiscard]] bool finished() const;
+    [[nodiscard]] std::optional<ProjectBuildResult> result() const;
+    [[nodiscard]] ProjectBuildResult wait();
+
+private:
+    struct Impl;
+    std::shared_ptr<Impl> impl_;
 };
 
 }  // namespace crystal::ide

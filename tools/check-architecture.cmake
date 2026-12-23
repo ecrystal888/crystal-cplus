@@ -57,6 +57,7 @@ foreach(portable_file IN ITEMS
     src/workbench/toolchain_registry.cpp
     src/workbench/project.cpp
     src/cli/main.cpp
+    src/cli/commands.cpp
 )
     file(READ "${CRYSTAL_SOURCE_ROOT}/${portable_file}" portable_text)
     string(FIND "${portable_text}" "#include <windows.h>" windows_position)
