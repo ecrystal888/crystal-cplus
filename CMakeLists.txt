@@ -64,6 +64,18 @@ target_include_directories(crystal_project PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/third_party/nlohmann/single_include
 )
 
+add_library(crystal_application STATIC
+    src/workbench/task_scheduler.cpp
+    src/workbench/workbench_session.cpp
+)
+crystal_public_library(crystal_application)
+target_link_libraries(crystal_application PUBLIC
+    crystal_project
+    crystal_toolchain
+    crystal_compiler
+    crystal_platform
+)
+
 if(WIN32)
     target_compile_definitions(crystal_platform
         PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00
@@ -76,10 +88,7 @@ endif()
 # services rather than receiving every concrete implementation transitively by default.
 add_library(crystal_workbench INTERFACE)
 target_link_libraries(crystal_workbench INTERFACE
-    crystal_project
-    crystal_toolchain
-    crystal_compiler
-    crystal_platform
+    crystal_application
 )
 
 function(crystal_configure_warnings target)
@@ -106,6 +115,7 @@ foreach(crystal_library IN ITEMS
     crystal_compiler
     crystal_toolchain
     crystal_project
+    crystal_application
 )
     crystal_configure_warnings(${crystal_library})
 endforeach()
@@ -161,6 +171,7 @@ if(BUILD_TESTING)
         tests/test_diagnostics.cpp
         tests/test_process.cpp
         tests/test_project.cpp
+        tests/test_session.cpp
         tests/test_tasks.cpp
         tests/test_toolchain.cpp
     )
@@ -187,7 +198,7 @@ if(BUILD_TESTING)
     endif()
     crystal_configure_warnings(workbench-tests)
 
-    foreach(test_name process toolchain diagnostics compiler cli task project)
+    foreach(test_name process toolchain diagnostics compiler cli task project session)
         add_test(NAME ${test_name} COMMAND workbench-tests ${test_name})
     endforeach()
     add_test(

@@ -45,6 +45,7 @@ crystal_workbench (INTERFACE composition facade)
 - R1：文件身份、原子替换、安全目录、重解析点、树扫描、随机临时目录、跨进程锁和路径编码已收口到 `crystal_platform`；业务源码不再包含 `<windows.h>`。
 - R2：CLI main 缩为入口，业务命令移到 `commands.cpp`；compiler、toolchain、project 的主要职责继续拆分。
 - R3 基础：统一 `TaskStatus/TaskPhase`、`AsyncOperation<Result>`、`std::stop_token` 和 `ProjectBuildTask`；Build/CompileRun/ProjectBuild 不再各自实现线程状态机。
+- R3 应用层：新增 `crystal_application`、`TaskScheduler`、`WorkbenchSession`、TaskId/Event/Snapshot 和 `std::expected<T, Error>`；GUI/CLI 共享入口已建立。
 
 ## 后续阶段
 

@@ -8,6 +8,7 @@ foreach(required_target IN ITEMS
     crystal_compiler
     crystal_toolchain
     crystal_project
+    crystal_application
     crystal_workbench
 )
     string(FIND "${cmake_text}" "add_library(${required_target}" target_position)
@@ -79,6 +80,7 @@ get_target_link_block(crystal_platform platform_links)
 get_target_link_block(crystal_compiler compiler_links)
 get_target_link_block(crystal_toolchain toolchain_links)
 get_target_link_block(crystal_project project_links)
+get_target_link_block(crystal_application application_links)
 
 foreach(forbidden IN ITEMS crystal_compiler crystal_toolchain crystal_project)
     if(platform_links MATCHES "${forbidden}")
@@ -90,13 +92,19 @@ foreach(forbidden IN ITEMS crystal_toolchain crystal_project)
         message(FATAL_ERROR "crystal_compiler depends upward on ${forbidden}")
     endif()
 endforeach()
-foreach(forbidden IN ITEMS crystal_compiler crystal_project)
+foreach(forbidden IN ITEMS crystal_compiler crystal_project crystal_application crystal_workbench crystal-cpp-ide)
     if(toolchain_links MATCHES "${forbidden}")
         message(FATAL_ERROR "crystal_toolchain depends upward on ${forbidden}")
     endif()
 endforeach()
 if(project_links MATCHES "crystal_workbench|crystal-cpp-ide|workbench-tests")
     message(FATAL_ERROR "crystal_project depends on a composition or presentation target")
+endif()
+if(project_links MATCHES "crystal_application")
+    message(FATAL_ERROR "crystal_project depends upward on crystal_application")
+endif()
+if(application_links MATCHES "crystal_workbench|crystal-cpp-ide|workbench-tests")
+    message(FATAL_ERROR "crystal_application depends on composition or presentation target")
 endif()
 
 message(STATUS "Architecture dependency guard passed")

@@ -1,0 +1,113 @@
+#include "test.hpp"
+
+#include "crystal/ide/error.hpp"
+#include "crystal/ide/project.hpp"
+#include "crystal/ide/toolchain.hpp"
+#include "crystal/ide/workbench_session.hpp"
+
+#include <chrono>
+#include <filesystem>
+#include <string>
+#include <thread>
+
+using crystal::ide::Error;
+using crystal::ide::ErrorCode;
+using crystal::ide::ProjectBuildTask;
+using crystal::ide::Result;
+using crystal::ide::TaskEvent;
+using crystal::ide::TaskKind;
+using crystal::ide::TaskScheduler;
+using crystal::ide::TaskStatus;
+using crystal::ide::ToolchainRegistry;
+using crystal::ide::ToolchainSource;
+using crystal::ide::WorkbenchSession;
+
+namespace {
+
+bool wait_for_terminal_event(
+    TaskScheduler& scheduler,
+    std::uint64_t task_id,
+    TaskEvent& event) {
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    while (std::chrono::steady_clock::now() < deadline) {
+        for (const TaskEvent& candidate : scheduler.drain_events()) {
+            if (candidate.task_id == task_id && candidate.status != TaskStatus::running) {
+                event = candidate;
+                return true;
+            }
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    return false;
+}
+
+}  // namespace
+
+RP_TEST("session") {
+    Result<int> failure = std::unexpected(Error{
+        ErrorCode::project_invalid,
+        "invalid project",
+    });
+    RP_REQUIRE(!failure.has_value());
+    RP_REQUIRE(failure.error().code == ErrorCode::project_invalid);
+    RP_REQUIRE_EQ(
+        std::string(crystal::ide::error_code_name(failure.error().code)),
+        std::string("project_invalid"));
+
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    const std::filesystem::path root =
+        std::filesystem::temp_directory_path() / (L"crystal-session-测试-" + std::to_wstring(stamp));
+    std::filesystem::create_directories(root);
+    const std::filesystem::path registry_path = root / "toolchains.json";
+    ToolchainRegistry registry;
+    std::string error;
+    auto toolchain = crystal::ide::create_toolchain_definition(
+        "mingw",
+        "MinGW",
+        std::filesystem::path(CRYSTAL_TEST_MINGW_ROOT),
+        ToolchainSource::bundled);
+    RP_REQUIRE(registry.add_or_update(std::move(toolchain), false, error));
+    RP_REQUIRE(registry.save_to_file(registry_path, error));
+
+    WorkbenchSession session(registry_path);
+    auto no_project = session.build_current_project();
+    RP_REQUIRE(!no_project.has_value());
+    RP_REQUIRE(no_project.error().code == ErrorCode::not_found);
+    const auto toolchains = session.reload_toolchains();
+    RP_REQUIRE(toolchains.has_value());
+    RP_REQUIRE_EQ(toolchains->size(), std::size_t{1});
+
+    const auto created = crystal::ide::create_project_from_template(
+        "console-c",
+        "SessionProject",
+        root / "project");
+    RP_REQUIRE(created.success);
+    const auto opened = session.open_project(created.project_file);
+    RP_REQUIRE(opened.has_value());
+    RP_REQUIRE_EQ(opened->name, std::string("SessionProject"));
+
+    const auto scheduled = session.build_current_project(
+        "mingw",
+        crystal::ide::BuildConfiguration::release,
+        "session project build");
+    RP_REQUIRE(scheduled.has_value());
+    const auto status = session.tasks().wait(scheduled->id);
+    RP_REQUIRE(status == TaskStatus::succeeded);
+    const auto task_result = scheduled->task->result();
+    RP_REQUIRE(task_result.has_value());
+    RP_REQUIRE(task_result->success);
+
+    TaskEvent completed;
+    RP_REQUIRE(wait_for_terminal_event(session.tasks(), scheduled->id, completed));
+    RP_REQUIRE(completed.status == TaskStatus::succeeded);
+
+    const auto snapshots = session.tasks().tasks();
+    RP_REQUIRE_EQ(snapshots.size(), std::size_t{1});
+    RP_REQUIRE(snapshots[0].id == scheduled->id);
+    RP_REQUIRE(snapshots[0].kind == TaskKind::project_build);
+    RP_REQUIRE(snapshots[0].status == TaskStatus::succeeded);
+    RP_REQUIRE_EQ(snapshots[0].label, std::string("session project build"));
+
+    std::error_code ignored;
+    std::filesystem::remove_all(root, ignored);
+}
