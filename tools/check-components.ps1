@@ -1,0 +1,69 @@
+param(
+    [string]$Manifest = (Join-Path $PSScriptRoot '..\config\components.lock.json')
+)
+
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+$headers = @{ 'User-Agent' = 'RedPanda-Components-Check' }
+
+function Get-LatestGitHubTag([string]$Repository) {
+    $release = Invoke-RestMethod -Headers $headers -Uri "https://api.github.com/repos/$Repository/releases/latest"
+    return $release.tag_name -replace '^v', ''
+}
+
+function Normalize-GitForWindows([string]$Tag) {
+    if ($Tag -match '^v([0-9]+\.[0-9]+\.[0-9]+)\.windows\.([0-9]+)$') {
+        return "$($Matches[1]).windows.$($Matches[2])"
+    }
+    return $Tag
+}
+
+$componentData = Get-Content -Raw -Encoding UTF8 -LiteralPath $Manifest | ConvertFrom-Json
+$latest = @{}
+
+$gccPage = (Invoke-WebRequest -UseBasicParsing -Uri 'https://gcc.gnu.org/releases.html').Content
+$gccVersions = [regex]::Matches($gccPage, 'GCC\s+([0-9]+\.[0-9]+)') |
+    ForEach-Object { $_.Groups[1].Value } |
+    Sort-Object -Unique |
+    Sort-Object { [version]$_ } -Descending
+$latest['gcc'] = $gccVersions | Select-Object -First 1
+
+$gdbPage = (Invoke-WebRequest -UseBasicParsing -Uri 'https://sourceware.org/gdb/download/').Content
+$latest['gdb'] = [regex]::Match($gdbPage, 'The most recent release[^0-9]*([0-9]+\.[0-9]+)').Groups[1].Value
+
+$makePage = (Invoke-WebRequest -UseBasicParsing -Uri 'https://ftp.gnu.org/gnu/make/').Content
+$latest['make'] = [regex]::Matches($makePage, 'make-([0-9]+\.[0-9]+(?:\.[0-9]+)?)\.tar\.gz') |
+    ForEach-Object { $_.Groups[1].Value } |
+    Sort-Object -Unique |
+    Sort-Object { [version]$_ } -Descending |
+    Select-Object -First 1
+
+$latest['cmake'] = Get-LatestGitHubTag 'Kitware/CMake'
+$latest['ninja'] = Get-LatestGitHubTag 'ninja-build/ninja'
+$latest['git-for-windows'] = Normalize-GitForWindows (Get-LatestGitHubTag 'git-for-windows/git')
+$latest['github-mcp-server'] = Get-LatestGitHubTag 'github/github-mcp-server'
+
+$rows = foreach ($component in $componentData.components) {
+    if (-not $latest.ContainsKey($component.name)) {
+        continue
+    }
+    $current = [string]$component.version
+    $available = [string]$latest[$component.name]
+    $isGcc = $component.name -eq 'gcc'
+    $upToDate = if ($isGcc) {
+        $current.StartsWith($available + '.')
+    } else {
+        $current -eq $available
+    }
+    [pscustomobject]@{
+        Component = $component.name
+        Current = $current
+        Latest = $available
+        Status = if ($upToDate) { 'current' } else { 'OUTDATED' }
+    }
+}
+
+$rows | Format-Table -AutoSize
+if ($rows.Status -contains 'OUTDATED') {
+    exit 1
+}

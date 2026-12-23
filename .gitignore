@@ -1,0 +1,14 @@
+/build/
+/.cache/
+/.downloads/
+/.review/
+/out/
+*.log
+*.tmp
+compile_commands.json
+/*.7z
+/*.exe
+/linux/**/*.deb
+/macos/*.dmg
+/cppreference-*.chm
+/小熊猫C++附加库/
