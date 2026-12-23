@@ -1,0 +1,55 @@
+# Crystal C++ IDE 依赖感知增量构建专家验收报告
+
+- 评审对象：`CR-PROJ-002` 依赖感知增量构建演进
+- 专家组方向：系统架构、质量与安全、产品与研发治理
+- 评审方式：三位独立只读专家审查 + 修复后全套自动化复核
+
+## 一致结论
+
+`-MMD` 依赖捕获方向正确，但第一轮审查认定“仅保存已出现依赖”存在静默陈旧产物风险，不能直接验收。新增头文件、`__has_include`、相对 `../` include 和本地同名头文件遮蔽均可能改变编译语义。
+
+修复后采用“编译器依赖内容 + 项目路径集合”组合，并完成状态去重、编译窗口复核、职责拆分和治理同步。当前判定为 **通过验收，`CR-PROJ-002` 可升级为 `verified`**。
+
+## 第一轮问题与关闭情况
+
+| 严重级别 | 问题 | 关闭证据 |
+|---|---|---|
+| P1 | 新增/遮蔽头文件可能复用旧对象 | `project_dependencies` 扫描项目根路径集合；`__has_include` 与遮蔽黑盒测试均已通过 |
+| P1 | 编译后哈希依赖存在竞态 | 编译前后复核源文件，编译开始时间守卫依赖修改，链接/状态提交前复核源、依赖与路径集合；变化返回 `conflict` |
+| P1 | 共享依赖按单元重复存储且重复哈希 | `dependencyFiles` 唯一文件表 + 单元路径引用；构建内签名缓存；状态读写 16 MiB 上限 |
+| P1 | depfile 解析回退到通用编译文件和项目文件 | 独立 `compiler_dependencies.cpp` 与 `project_dependencies.cpp`；项目层由架构守卫禁止 GCC depfile 语法 |
+| P2 | 用户参数可能覆盖 `-MMD/-MF` | 捕获参数移动到全部用户/profile 参数之后，并有 `-MF ignored.d -MD` 回归 |
+| P2 | 项目外非系统头策略未说明 | 明确返回 `path_escape`，新增项目外依赖回归，写入 ADR-0007 |
+| P2 | depfile 对抗输入测试不足 | 覆盖中文/空格路径、续行与转义、缺失规则/源、NUL、非法 UTF-8、2 MiB、131072 token 上限 |
+| P2 | 状态缺少 schema 版本与迁移证据 | `schemaVersion: 2`，旧状态/未知版本拒绝，旧 `dependenciesTracked=false` 触发一次重建 |
+| P3 | 文件规模重新膨胀 | `compiler.cpp` 465 行、`compiler_dependencies.cpp` 164 行、`project_build.cpp` 458 行、`project_dependencies.cpp` 244 行、`project_build_plan.cpp` 111 行 |
+
+## 关键实现
+
+- `compiler_dependencies.cpp`：GCC Make depfile 续行、转义、UTF-8、资源和 token 限制。
+- `project_dependencies.cpp`：项目路径集合签名、唯一文件签名缓存、编译窗口与最终稳定性复核。
+- `project_state.cpp`：schema v2、依赖文件表、单元引用集合、旧格式兼容、有界写入。
+- `project_build.cpp`：只保留目标循环、链接、状态提交和事件编排。
+- `ADR-0007`：记录决策、兼容策略和残余边界；`ADR-0003` 已标注部分被替代。
+
+## 验证证据
+
+- Debug CTest：9/9 通过
+- Release CTest：9/9 通过
+- Release 连续两次清洁构建 SHA-256：`CAF0C1B7266BF2FF415BC710B36B0273D1D80A9B918E47810047A700CEB58550`
+- `tests/test_project.cpp`：覆盖共享依赖选择性重建、传递依赖、内容/时间戳/大小冲突、`__has_include`、遮蔽、缺失恢复、旧状态迁移、项目外依赖和状态去重结构。
+- `tests/test_compiler.cpp`：覆盖 depfile 解析成功/失败、资源上限、中文与空格路径、参数覆盖防护。
+
+## 已接受边界
+
+- 新增项目文件会触发保守重建，以换取 `__has_include` 和遮蔽正确性。
+- 系统头文件由 `-MMD` 排除，通过工具链路径、探测版本与 profile 签名约束。
+- 最终复核之后、构建调用返回之前的极短并发修改窗口需由后续文件监视/重试机制消除。
+
+## 演进建议
+
+1. 基于已验证的单元依赖图实现有界并行编译，保持现有状态 schema 和事件协议。
+2. 引入项目文件监视或目录代次，减少全项目路径集合扫描和新增文件导致的保守重建。
+3. 为外部只读 SDK 设计显式受信任 include 根，而不是放宽 containment。
+4. 继续迁移 `ProcessResult`/`ToolchainInfo`/注册表文本错误到稳定分类。
+5. 核心构建验收完成后，进入受许可证决策约束的 G4B Qt 工作台与 GDB/MI。

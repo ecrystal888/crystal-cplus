@@ -1,4 +1,5 @@
 #include "crystal/ide/compiler.hpp"
+#include "compiler_dependencies.hpp"
 #include "path_codec.hpp"
 #include "platform_adapter.hpp"
 
@@ -297,6 +298,23 @@ BuildResult CompilerService::build(const BuildRequest& request) {
         output_argument = "program.exe";
     }
 
+    std::filesystem::path staging_dependencies;
+    std::string dependency_argument;
+    if (request.capture_dependencies) {
+        staging_dependencies = staging.path() / "dependencies.d";
+        const std::filesystem::path relative_dependencies =
+            staging_dependencies.lexically_relative(compiler_working_directory);
+        if (!relative_dependencies.empty() && is_ascii(relative_dependencies)) {
+            dependency_argument = relative_dependencies.generic_string();
+        } else if (is_ascii(staging_dependencies)) {
+            dependency_argument = path_utf8(staging_dependencies);
+        } else {
+            result.error_code = ErrorCode::unsupported;
+            result.error_message = "compiler dependency path encoding is unsupported";
+            return result;
+        }
+    }
+
     const bool c_source = is_c_source(request.source);
     std::vector<std::string> arguments{
         "-x",
@@ -343,6 +361,11 @@ BuildResult CompilerService::build(const BuildRequest& request) {
         arguments.end(),
         request.compiler_arguments.begin(),
         request.compiler_arguments.end());
+    if (request.capture_dependencies) {
+        arguments.emplace_back("-MMD");
+        arguments.emplace_back("-MF");
+        arguments.push_back(dependency_argument);
+    }
     arguments.push_back(source_argument);
     arguments.emplace_back("-o");
     arguments.push_back(output_argument);
@@ -392,6 +415,23 @@ BuildResult CompilerService::build(const BuildRequest& request) {
         result.error_message = "compiler exited with code "
                              + std::to_string(result.process.exit_code);
         return result;
+    }
+    if (request.capture_dependencies) {
+        if (!std::filesystem::is_regular_file(staging_dependencies)) {
+            result.error_code = ErrorCode::build_failed;
+            result.error_message = "compiler succeeded without producing a dependency file";
+            return result;
+        }
+        std::string dependency_error;
+        if (!detail::parse_gcc_dependency_file(
+                staging_dependencies,
+                compiler_working_directory,
+                result.dependencies,
+                dependency_error)) {
+            result.error_code = ErrorCode::build_failed;
+            result.error_message = dependency_error;
+            return result;
+        }
     }
     if (!std::filesystem::is_regular_file(staging_output)) {
         result.error_code = ErrorCode::build_failed;

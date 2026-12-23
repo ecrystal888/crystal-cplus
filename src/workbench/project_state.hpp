@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <map>
 #include <string>
+#include <vector>
 
 namespace crystal::ide::detail {
 
@@ -19,14 +20,26 @@ struct FileContentSignature {
     std::uint64_t hash{1469598103934665603ULL};
 };
 
-struct UnitState {
+struct DependencyState {
     long long timestamp{0};
     std::uint64_t size{0};
     std::uint64_t content_hash{0};
 };
 
+struct UnitState {
+    long long timestamp{0};
+    std::uint64_t size{0};
+    std::uint64_t content_hash{0};
+    bool dependencies_tracked{false};
+    std::vector<std::string> dependencies;
+};
+
 struct TargetBuildState {
     HeaderSignature headers;
+    std::uint64_t dependency_path_hash{0};
+    std::size_t dependency_path_count{0};
+    bool dependency_paths_tracked{false};
+    std::map<std::string, DependencyState> dependency_files;
     std::string target_signature;
     bool linked{false};
     std::map<std::string, UnitState> units;
@@ -38,10 +51,6 @@ struct TargetBuildState {
 [[nodiscard]] bool file_content_signature(
     const std::filesystem::path& path,
     FileContentSignature& signature,
-    std::string& error);
-[[nodiscard]] bool scan_project_headers(
-    const std::filesystem::path& root,
-    HeaderSignature& signature,
     std::string& error);
 [[nodiscard]] TargetBuildState load_target_state(const std::filesystem::path& path);
 [[nodiscard]] bool save_target_state(

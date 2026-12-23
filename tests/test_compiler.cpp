@@ -1,6 +1,7 @@
 #include "test.hpp"
 
 #include "crystal/ide/compiler.hpp"
+#include "../src/workbench/compiler_dependencies.hpp"
 
 #include <chrono>
 #include <filesystem>
@@ -89,12 +90,12 @@ RP_TEST("compiler") {
     const std::filesystem::path adapter_directory = directory / "adapter";
     std::filesystem::create_directories(adapter_directory);
     write_file(
-        adapter_directory / "adapter_value.hpp",
+        adapter_directory / L"适配器 值.hpp",
         "#pragma once\ninline int adapter_value() { return 7; }\n");
     const std::filesystem::path adapter_source = adapter_directory / "adapter-main.cpp";
     write_file(
         adapter_source,
-        "#include \"adapter_value.hpp\"\n"
+        "#include \"适配器 值.hpp\"\n"
         "int main() { return adapter_value() == 7 ? ADAPTER_EXIT : 1; }\n");
     const std::filesystem::path adapter_object = adapter_directory / "adapter-main.o";
     BuildRequest adapter_compile;
@@ -102,11 +103,116 @@ RP_TEST("compiler") {
     adapter_compile.output = adapter_object;
     adapter_compile.compiler = std::filesystem::path(CRYSTAL_TEST_CXX_COMPILER);
     adapter_compile.compiler_arguments = CompilerService::target_compile_arguments(
-        {"-g0"}, {"."}, {"ADAPTER_EXIT=0"});
+        {"-g0", "-MF", "ignored.d", "-MD"}, {"."}, {"ADAPTER_EXIT=0"});
     adapter_compile.use_profile_arguments = true;
     adapter_compile.compile_only = true;
+    adapter_compile.capture_dependencies = true;
     const auto compiled_object = CompilerService::build(adapter_compile);
     RP_REQUIRE(compiled_object.success);
+    RP_REQUIRE_EQ(compiled_object.dependencies.size(), std::size_t{1});
+    RP_REQUIRE_EQ(
+        compiled_object.dependencies[0].filename(),
+        std::filesystem::path(L"适配器 值.hpp"));
+    RP_REQUIRE(!std::filesystem::exists(adapter_directory / "ignored.d"));
+
+    const std::filesystem::path dependency_directory = directory / "dependencies";
+    std::filesystem::create_directories(dependency_directory);
+    const std::filesystem::path valid_dependency_file =
+        dependency_directory / "valid.d";
+    write_file(
+        valid_dependency_file,
+        "out.o: source.cpp header\\ file.hpp hash\\#name.hpp dollar$$name.hpp \\\r\n"
+        " ../nested/last.hpp\n");
+    std::vector<std::filesystem::path> parsed_dependencies;
+    std::string dependency_error;
+    RP_REQUIRE(crystal::ide::detail::parse_gcc_dependency_file(
+        valid_dependency_file,
+        dependency_directory,
+        parsed_dependencies,
+        dependency_error));
+    RP_REQUIRE_EQ(parsed_dependencies.size(), std::size_t{4});
+    RP_REQUIRE_EQ(
+        parsed_dependencies[0].filename(),
+        std::filesystem::path("header file.hpp"));
+    RP_REQUIRE_EQ(
+        parsed_dependencies[1].filename(),
+        std::filesystem::path("hash#name.hpp"));
+    RP_REQUIRE_EQ(
+        parsed_dependencies[2].filename(),
+        std::filesystem::path("dollar$name.hpp"));
+    RP_REQUIRE_EQ(
+        parsed_dependencies[3].filename(),
+        std::filesystem::path("last.hpp"));
+
+    const std::filesystem::path malformed_dependency = dependency_directory / "malformed.d";
+    write_file(malformed_dependency, "invalid\n");
+    RP_REQUIRE(!crystal::ide::detail::parse_gcc_dependency_file(
+        malformed_dependency,
+        dependency_directory,
+        parsed_dependencies,
+        dependency_error));
+    write_file(
+        dependency_directory / "no-source.d",
+        "out.o:   \n");
+    RP_REQUIRE(!crystal::ide::detail::parse_gcc_dependency_file(
+        dependency_directory / "no-source.d",
+        dependency_directory,
+        parsed_dependencies,
+        dependency_error));
+    {
+        std::ofstream output(
+            dependency_directory / "nul.d",
+            std::ios::binary | std::ios::trunc);
+        const std::string content("out.o: source.cpp bad\0name.hpp\n", 30);
+        output.write(content.data(), static_cast<std::streamsize>(content.size()));
+    }
+    RP_REQUIRE(!crystal::ide::detail::parse_gcc_dependency_file(
+        dependency_directory / "nul.d",
+        dependency_directory,
+        parsed_dependencies,
+        dependency_error));
+    {
+        std::ofstream output(
+            dependency_directory / "invalid-utf8.d",
+            std::ios::binary | std::ios::trunc);
+        output << "out.o: source.cpp bad";
+        output.put(static_cast<char>(0xFF));
+        output << ".hpp\n";
+    }
+    RP_REQUIRE(!crystal::ide::detail::parse_gcc_dependency_file(
+        dependency_directory / "invalid-utf8.d",
+        dependency_directory,
+        parsed_dependencies,
+        dependency_error));
+    {
+        std::ofstream output(
+            dependency_directory / "oversized.d",
+            std::ios::binary | std::ios::trunc);
+        output << "out.o: source.cpp ";
+        output << std::string(
+            static_cast<std::size_t>(
+                crystal::ide::detail::compiler_dependency_file_limit),
+            'a');
+    }
+    RP_REQUIRE(!crystal::ide::detail::parse_gcc_dependency_file(
+        dependency_directory / "oversized.d",
+        dependency_directory,
+        parsed_dependencies,
+        dependency_error));
+    {
+        std::ofstream output(
+            dependency_directory / "too-many-tokens.d",
+            std::ios::binary | std::ios::trunc);
+        output << "out.o: source.cpp";
+        for (std::size_t index = 0; index < 131072U; ++index) {
+            output << " a";
+        }
+    }
+    RP_REQUIRE(!crystal::ide::detail::parse_gcc_dependency_file(
+        dependency_directory / "too-many-tokens.d",
+        dependency_directory,
+        parsed_dependencies,
+        dependency_error));
 
     LinkRequest executable_link;
     executable_link.toolchain_root = std::filesystem::path(CRYSTAL_TEST_MINGW_ROOT);

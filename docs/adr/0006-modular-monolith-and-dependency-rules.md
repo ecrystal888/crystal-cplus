@@ -53,10 +53,11 @@ crystal_workbench (INTERFACE composition facade)
 - TaskScheduler 已升级为固定 worker pool；wait_scheduled 与直接 start/wait 分离，排队任务不会抢跑创建线程。
 - ProjectBuildService 通过 TaskPhase 事件报告准备、目标、单元编译/缓存、链接、状态保存和目标完成；Scheduler 自动注入 TaskId。
 - `project.cpp` 已拆为 JSON storage、ProjectModel、ProjectTemplates 和 ProjectBuild 四个实现文件，公共 API 不变。
-- `project_state` 从项目构建实现中独立，集中管理头文件/源文件签名、时间戳扫描和构建状态持久化；`project_build` 只保留项目构建编排。
-- `project_workspace` 收口跨进程构建锁与安全清理，`project_build_task` 收口异步任务协议；`project_build` 已降至 383 行，只保留目标循环、增量判定、状态更新和事件编排。
+- `project_state` 收口 schema v2 状态与原子保存；`project_dependencies` 负责项目路径集合、唯一文件签名、构建内缓存与稳定性复核；`project_build_plan` 负责输出名、profile、目标签名和 include 参数计划。
+- `project_workspace` 收口跨进程构建锁与安全清理，`project_build_task` 收口异步任务协议；`project_build` 保留目标循环、增量判定、状态提交和事件编排。
 - CompilerAdapter 边界已建立：项目层通过 `target_compile_arguments` 和 `CompilerService::link` 请求编译/链接计划；`ar.exe`、静态/共享/GUI 链接参数、进程执行和 GCC 诊断解析都留在 `crystal_compiler`。
-- CompilerAdapter 实现从 `compiler.cpp` 独立为 `compiler_adapter.cpp`，单文件编译、适配器与异步任务拆分清晰，均由 `crystal_compiler` 对外提供稳定接口。
+- CompilerAdapter 实现拆为 `compiler_adapter.cpp` 与 `compiler_dependencies.cpp`；GCC 参数、链接/归档和 `-MMD` depfile 语法由 `crystal_compiler` 持有，项目层只消费结构化依赖路径。
+- 增量构建采用依赖内容哈希与项目路径集合组合：共享头文件状态唯一存储，新增/遮蔽候选保守失效；源代码与依赖在编译前后复核，变化返回 `conflict`。
 - `WorkbenchSession` 已统一工具链与项目用例；展示层通过 Session 创建/读取/清理/构建项目并探测工具链，架构守卫禁止直接调用领域服务或进程执行器。
 - 工具链注册表写操作增加跨进程文件锁和随机临时文件名；Session 的当前项目查询改为持锁返回值副本，公共应用接口不暴露内部可变状态引用。
 - 项目创建 DTO 增加稳定 `ErrorCode`，构建锁与安全清理改为 `Status`；项目创建、清理的冲突、参数、路径越界和 IO 错误不再被应用层压成单一 `project_invalid`。

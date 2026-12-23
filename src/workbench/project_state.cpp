@@ -3,23 +3,14 @@
 #include "path_codec.hpp"
 #include "project_json.hpp"
 
-#include <algorithm>
 #include <array>
-#include <cctype>
 #include <fstream>
 #include <system_error>
-#include <vector>
+#include <utility>
 
 namespace crystal::ide::detail {
 
 namespace {
-
-std::string lowercase(std::string value) {
-    std::transform(value.begin(), value.end(), value.begin(), [](unsigned char character) {
-        return static_cast<char>(std::tolower(character));
-    });
-    return value;
-}
 
 void hash_byte(std::uint64_t& hash, unsigned char byte) {
     hash ^= byte;
@@ -77,62 +68,6 @@ bool file_content_signature(
     return append_file_hash(path, signature.hash, signature.size, error);
 }
 
-bool scan_project_headers(
-    const std::filesystem::path& root,
-    HeaderSignature& signature,
-    std::string& error) {
-    std::vector<std::filesystem::path> headers;
-    std::error_code filesystem_error;
-    std::filesystem::recursive_directory_iterator iterator(
-        root,
-        std::filesystem::directory_options::skip_permission_denied,
-        filesystem_error);
-    const std::filesystem::recursive_directory_iterator end;
-    while (!filesystem_error && iterator != end) {
-        if (iterator->is_directory(filesystem_error)) {
-            const std::string directory_name = iterator->path().filename().string();
-            if (directory_name == ".crystal-build" || directory_name == ".git"
-                || directory_name == "build" || directory_name == "out") {
-                iterator.disable_recursion_pending();
-            }
-        } else if (iterator->is_regular_file(filesystem_error)) {
-            const std::string extension = lowercase(iterator->path().extension().string());
-            if (extension == ".h" || extension == ".hpp" || extension == ".hh"
-                || extension == ".hxx") {
-                headers.push_back(iterator->path());
-            }
-        }
-        iterator.increment(filesystem_error);
-    }
-    if (filesystem_error) {
-        error = "cannot scan project headers: " + filesystem_error.message();
-        return false;
-    }
-    std::sort(headers.begin(), headers.end(), [&root](const auto& left, const auto& right) {
-        return path_utf8(left.lexically_relative(root))
-             < path_utf8(right.lexically_relative(root));
-    });
-    for (const auto& header : headers) {
-        std::string timestamp_error;
-        const long long timestamp = source_timestamp(header, timestamp_error);
-        if (!timestamp_error.empty()) {
-            error = timestamp_error;
-            return false;
-        }
-        signature.newest = std::max(signature.newest, timestamp);
-        ++signature.count;
-        for (const char character : path_utf8(header.lexically_relative(root))) {
-            hash_byte(signature.content_hash, static_cast<unsigned char>(character));
-        }
-        hash_byte(signature.content_hash, 0);
-        std::uintmax_t header_size = 0;
-        if (!append_file_hash(header, signature.content_hash, header_size, error)) {
-            return false;
-        }
-    }
-    return true;
-}
-
 TargetBuildState load_target_state(const std::filesystem::path& path) {
     TargetBuildState result;
     if (!std::filesystem::exists(path)) {
@@ -145,18 +80,61 @@ TargetBuildState load_target_state(const std::filesystem::path& path) {
         return result;
     }
     try {
+        const int schema_version = state.value("schemaVersion", 1);
+        if (schema_version < 1 || schema_version > 2) {
+            return {};
+        }
         result.headers.newest = state.value("headersSignature", -1LL);
         result.headers.count = state.value("headerCount", std::size_t{0});
         result.headers.content_hash =
             state.value("headersContentHash", std::uint64_t{0});
+        result.dependency_path_hash =
+            state.value("dependencyPathHash", std::uint64_t{0});
+        result.dependency_path_count =
+            state.value("dependencyPathCount", std::size_t{0});
+        result.dependency_paths_tracked =
+            state.value("dependencyPathsTracked", false);
+        if (state.contains("dependencyFiles")) {
+            for (const auto& [dependency, signature] :
+                 state.at("dependencyFiles").items()) {
+                result.dependency_files[dependency] = DependencyState{
+                    .timestamp = signature.at("timestamp").get<long long>(),
+                    .size = signature.at("size").get<std::uint64_t>(),
+                    .content_hash =
+                        signature.at("contentHash").get<std::uint64_t>(),
+                };
+            }
+        }
         result.target_signature = state.value("targetSignature", "");
         result.linked = state.value("linked", false);
         for (const auto& [unit, value] : state.at("units").items()) {
-            result.units[unit] = UnitState{
+            UnitState unit_state{
                 .timestamp = value.at("timestamp").get<long long>(),
                 .size = value.at("size").get<std::uint64_t>(),
                 .content_hash = value.at("contentHash").get<std::uint64_t>(),
+                .dependencies_tracked = value.value("dependenciesTracked", false),
+                .dependencies = {},
             };
+            if (value.contains("dependencies")) {
+                const Json& dependencies = value.at("dependencies");
+                if (dependencies.is_array()) {
+                    for (const Json& dependency : dependencies) {
+                        unit_state.dependencies.push_back(
+                            dependency.get<std::string>());
+                    }
+                } else if (dependencies.is_object()) {
+                    for (const auto& [dependency, signature] : dependencies.items()) {
+                        result.dependency_files[dependency] = DependencyState{
+                            .timestamp = signature.at("timestamp").get<long long>(),
+                            .size = signature.at("size").get<std::uint64_t>(),
+                            .content_hash =
+                                signature.at("contentHash").get<std::uint64_t>(),
+                        };
+                        unit_state.dependencies.push_back(dependency);
+                    }
+                }
+            }
+            result.units[unit] = std::move(unit_state);
         }
     } catch (...) {
         return {};
@@ -168,25 +146,45 @@ bool save_target_state(
     const std::filesystem::path& path,
     const TargetBuildState& state,
     std::string& error) {
+    Json dependency_files = Json::object();
+    for (const auto& [dependency, signature] : state.dependency_files) {
+        dependency_files[dependency] = {
+            {"timestamp", signature.timestamp},
+            {"size", signature.size},
+            {"contentHash", signature.content_hash},
+        };
+    }
     Json units = Json::object();
     for (const auto& [source, unit] : state.units) {
+        Json dependencies = Json::array();
+        for (const std::string& dependency : unit.dependencies) {
+            dependencies.push_back(dependency);
+        }
         units[source] = {
             {"timestamp", unit.timestamp},
             {"size", unit.size},
             {"contentHash", unit.content_hash},
+            {"dependenciesTracked", unit.dependencies_tracked},
+            {"dependencies", dependencies},
         };
     }
     return write_json_atomic(
         path,
         Json{
+            {"schemaVersion", 2},
             {"headersSignature", state.headers.newest},
             {"headerCount", state.headers.count},
             {"headersContentHash", state.headers.content_hash},
+            {"dependencyPathHash", state.dependency_path_hash},
+            {"dependencyPathCount", state.dependency_path_count},
+            {"dependencyPathsTracked", state.dependency_paths_tracked},
+            {"dependencyFiles", dependency_files},
             {"targetSignature", state.target_signature},
             {"linked", state.linked},
             {"units", units},
         },
-        error);
+        error,
+        state_file_limit);
 }
 
 }  // namespace crystal::ide::detail

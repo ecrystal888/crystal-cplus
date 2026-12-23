@@ -2,7 +2,7 @@
 
 - Debug CTest：9/9 通过
 - Release CTest：9/9 通过
-- Release 两次清洁构建 SHA-256：`9A604DB389F0AB0C4A94D81FFFB1EEEBE610936C0848E618E02933A3FA1ECFDA`
+- Release 两次清洁构建 SHA-256：`CAF0C1B7266BF2FF415BC710B36B0273D1D80A9B918E47810047A700CEB58550`
 
 ## 新增应用层目标
 
@@ -46,8 +46,16 @@
 
 - `CompilerService::target_compile_arguments` 统一生成 profile、`-I` 与 `-D` 参数，项目层只传结构化路径和定义。
 - `CompilerService::link` 统一处理 executable、GUI executable、shared library 和 static library 的链接/归档计划、工具选择、进程执行与 GCC 诊断解析。
-- 适配器实现独立为 `compiler_adapter.cpp`（92 行），单文件编译实现 `compiler.cpp` 降至 425 行。
-- 架构守卫禁止 project 目标源码出现 `ar.exe`、`-static`、`-shared`、`-mwindows`、`ProcessRunner` 或 `parse_gcc_diagnostics`。
+- 适配器参数/链接实现位于 `compiler_adapter.cpp`（92 行），GCC depfile 解析位于 `compiler_dependencies.cpp`（164 行），单文件编译 `compiler.cpp` 为 465 行。
+- 架构守卫禁止 project 目标源码出现 `ar.exe`、`-static`、`-shared`、`-mwindows`、`-MMD/-MF`、`ProcessRunner`、`parse_gcc_diagnostics` 或 `parse_gcc_dependency_file`。
+
+## 依赖感知增量构建
+
+- 单文件编译可选开启 CompilerAdapter 的 `-MMD -MF` 依赖捕获；捕获参数位于用户/profile 参数之后，解析大小限制 2 MiB、token 限制 131072，并拒绝 NUL、非法控制字节和无效 UTF-8。
+- 构建状态 `schemaVersion: 2` 用 `dependencyFiles` 唯一保存共享头文件签名，每个单元只保存排序去重的路径引用；旧状态迁移时安全重建一次，写入和读取均限制 16 MiB。
+- 项目根递归路径集合签名覆盖 `__has_include`、相对 `../` include 与本地同名头文件遮蔽；新增文件触发保守重建，已引用头文件内容变化按文件哈希精确失效。
+- 构建内文件缓存避免共享头文件重复哈希；编译完成、链接前和状态提交前复核源文件、依赖内容与路径集合，变化返回 `conflict` 且不提交成功状态。
+- 编译失败单元不写入成功状态；项目外非系统头文件返回 `path_escape`，系统头文件由工具链路径/版本/profile 签名约束。
 
 ## 验证
 
@@ -60,6 +68,8 @@
 - compiler/task 测试覆盖参数错误、启动失败、编译失败、超时、取消、链接失败和缺失归档器分类；取消/超时立即返回，不再被“未产出文件”覆盖。
 - task 测试覆盖编译运行失败继承编译错误码，以及可执行文件非零退出返回 `execution_failed` 并保留退出码。
 - project 测试覆盖构建锁 `conflict`、路径逃逸 `path_escape`、链接失败 `build_failed` 及目标级错误传播。
+- project 测试覆盖 `__has_include` 后新增头文件、同名头文件遮蔽、选择性重建、传递头文件、内容相同大小/时间戳变化、缺失依赖恢复、旧状态迁移、共享依赖去重和项目外依赖拒绝。
+- compiler 测试覆盖中文与空格头文件名、depfile 续行/转义、缺失规则/源、NUL、非法 UTF-8、2 MiB 上限、token 上限以及 `-MF/-MD` 参数覆盖防护。
 - 全部旧 process/toolchain/compiler/CLI/task/project/architecture 测试保持通过。
 - CLI 的 build、compile-run 和 project build 已迁移到 WorkbenchSession/TaskScheduler；这些命令现在通过任务 ID 等待并读取结果。
 - CLI 的 run 已通过 WorkbenchSession/RunTask 调度，工具链注册表管理已全部通过 WorkbenchSession；外部文本、输出顺序和退出码保持兼容。
@@ -74,9 +84,9 @@
 - `CompileAndRunResult` 已提供稳定 ErrorCode；`ProcessResult` 仍以 `termination_reason` 和原始输出为主，`ToolchainInfo` 保留缺失工具/探测错误列表，旧文本 API 继续兼容。
 - 固定 worker pool 已替代每任务 worker+monitor 结构；scheduler 销毁时取消活动/等待任务并停止 worker。
 - 项目事件已包含 target、unit、cached/compiled、link、state saved 和 target completed 信息；单文件构建阶段仍较粗。
-- project.cpp 已拆为 `project_json` 64 行、`project_model` 233 行、`project_templates` 173 行、`project_state` 192 行、`project_workspace` 51 行、`project_build_task` 69 行、`project_build` 446 行；公共 project.hpp 保持兼容。
-- `project_state` 收口头文件与源文件内容签名、时间戳扫描以及构建状态 JSON 的加载和原子保存；`project_workspace` 负责跨进程构建锁与安全清理解析；`project_build_task` 负责异步任务协议；`project_build` 保留安全目录、编译/链接编排和事件发布。
-- 旧结果 DTO 仍以字符串错误为主，新 API 已提供稳定 ErrorCode，后续逐步迁移。
-- `project_build.cpp` 已不再包含 GCC 工具/选项或直接进程调用，只保留目标循环、增量判定、状态更新、错误传播和事件编排；当前 446 行，后续可再提取目标结果汇总辅助。
+- project.cpp 已拆为 `project_json` 70 行、`project_model` 234 行、`project_templates` 173 行、`project_state` 190 行、`project_workspace` 51 行、`project_build_plan` 111 行、`project_dependencies` 244 行、`project_build_task` 69 行、`project_build` 458 行；公共 project.hpp 保持兼容。
+- `project_state` 负责 schema v2 状态和原子保存；`project_dependencies` 负责路径集合、唯一文件签名、缓存与稳定性校验；`project_build_plan` 负责输出名/profile/参数计划；`project_build` 保留目标循环、链接和事件编排。
+- `ProcessResult`、`ToolchainInfo` 与旧文本 API 继续兼容，新应用/构建 DTO 已提供稳定 ErrorCode；后续按调用方需要继续迁移细分类。
+- `project_build.cpp` 已不再包含 GCC 工具/选项、depfile 解析或直接进程调用，只保留目标循环、增量判定、状态提交、错误传播和事件编排；当前 458 行。
 - CLI 已拆为 dispatcher、command support、toolchain、build/run、project 五个实现文件；最大文件 `build_commands.cpp` 318 行，单一 `commands.cpp` 从 828 行降至 28 行。
 - `crystal_application` 按用例拆为 `workbench_session.cpp` 56 行、`workbench_projects.cpp` 100 行和 `workbench_toolchains.cpp` 376 行。

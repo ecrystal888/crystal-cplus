@@ -205,7 +205,8 @@ bool ProjectFile::save_to_file(
             {"name", name},
             {"targets", targets_json},
         },
-        error);
+        error,
+        project_file_limit);
 }
 
 const ProjectTarget* ProjectFile::find_target(const std::string& target_name) const {

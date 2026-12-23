@@ -36,6 +36,7 @@ struct BuildRequest {
     ProcessOutputCallback on_standard_error{};
     bool use_profile_arguments{false};
     bool compile_only{false};
+    bool capture_dependencies{false};
     std::uint32_t timeout_milliseconds{120U * 1000U};
 };
 
@@ -43,6 +44,7 @@ struct BuildResult {
     bool success{false};
     ProcessResult process{};
     std::vector<Diagnostic> diagnostics{};
+    std::vector<std::filesystem::path> dependencies{};
     ErrorCode error_code{ErrorCode::internal_error};
     std::string error_message{};
 };

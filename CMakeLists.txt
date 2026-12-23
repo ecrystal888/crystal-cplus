@@ -33,6 +33,7 @@ target_link_libraries(crystal_platform PUBLIC Threads::Threads)
 add_library(crystal_compiler STATIC
     src/workbench/compiler.cpp
     src/workbench/compiler_adapter.cpp
+    src/workbench/compiler_dependencies.cpp
     src/workbench/compiler_tasks.cpp
     src/workbench/diagnostics.cpp
 )
@@ -53,7 +54,9 @@ target_include_directories(crystal_toolchain PRIVATE
 # Project model and build orchestration. This is the highest current layer.
 add_library(crystal_project STATIC
     src/workbench/project_build.cpp
+    src/workbench/project_build_plan.cpp
     src/workbench/project_build_task.cpp
+    src/workbench/project_dependencies.cpp
     src/workbench/project_json.cpp
     src/workbench/project_model.cpp
     src/workbench/project_state.cpp

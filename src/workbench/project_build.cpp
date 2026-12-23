@@ -1,77 +1,38 @@
 #include "crystal/ide/project.hpp"
 
 #include "crystal/ide/toolchain.hpp"
-#include "path_codec.hpp"
 #include "platform_adapter.hpp"
+#include "project_dependencies.hpp"
+#include "project_build_plan.hpp"
 #include "project_state.hpp"
 #include "project_workspace.hpp"
 
-#include <algorithm>
 #include <filesystem>
 #include <map>
-#include <sstream>
 #include <utility>
 
 namespace crystal::ide {
 
 namespace {
 using detail::FileContentSignature;
-using detail::HeaderSignature;
+using detail::DependencyState;
+using detail::DependencySignatureCache;
 using detail::ProjectBuildLock;
 using detail::TargetBuildState;
 using detail::UnitState;
 using detail::clean_project_build_tree;
+using detail::capture_project_dependencies;
+using detail::dependencies_are_current;
 using detail::file_content_signature;
-using detail::is_ascii;
 using detail::load_target_state;
+using detail::object_file_name;
+using detail::output_file_name;
+using detail::profile_for;
+using detail::resolve_include_arguments;
 using detail::save_target_state;
-using detail::scan_project_headers;
+using detail::snapshot_dependency_paths;
 using detail::source_timestamp;
-
-std::filesystem::path object_file_name(std::size_t index) {
-    std::ostringstream output;
-    output << "unit-" << index << ".o";
-    return output.str();
-}
-
-std::string output_extension(ProjectTargetType type) {
-    switch (type) {
-    case ProjectTargetType::static_library:
-        return ".a";
-    case ProjectTargetType::shared_library:
-        return ".dll";
-    case ProjectTargetType::executable:
-    case ProjectTargetType::gui_executable:
-        return ".exe";
-    }
-    return ".exe";
-}
-
-std::string output_file_name(const ProjectTarget& target) {
-    const std::string base = target.output_name.empty() ? target.name : target.output_name;
-    if (target.type == ProjectTargetType::static_library) {
-        return "lib" + base + output_extension(target.type);
-    }
-    return base + output_extension(target.type);
-}
-
-bool profile_for(
-    const ToolchainDefinition& toolchain,
-    BuildConfiguration configuration,
-    BuildProfile& profile,
-    std::string& error) {
-    const std::string name = configuration == BuildConfiguration::debug ? "debug" : "release";
-    const auto iterator = std::find_if(
-        toolchain.profiles.begin(), toolchain.profiles.end(), [&name](const auto& item) {
-            return item.name == name;
-        });
-    if (iterator == toolchain.profiles.end()) {
-        error = "selected toolchain has no profile: " + name;
-        return false;
-    }
-    profile = *iterator;
-    return true;
-}
+using detail::target_signature;
 
 ErrorCode path_failure_code(const std::string& error) {
     if (error.find("project") != std::string::npos
@@ -137,9 +98,10 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
     const std::string configuration_name =
         request.configuration == BuildConfiguration::debug ? "debug" : "release";
     const std::filesystem::path build_root = project.root / ".crystal-build" / configuration_name;
-    HeaderSignature headers;
-    if (!scan_project_headers(project.root, headers, result.error_message)) {
-        result.error_code = ErrorCode::io_error;
+    const auto path_snapshot = snapshot_dependency_paths(project);
+    if (!path_snapshot) {
+        result.error_code = path_snapshot.error().code;
+        result.error_message = path_snapshot.error().message;
         return result;
     }
     bool all_success = true;
@@ -163,27 +125,18 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
         }
         const std::filesystem::path state_path = target_directory / "state.json";
         const TargetBuildState previous_state = load_target_state(state_path);
+        const bool dependency_paths_changed =
+            !previous_state.dependency_paths_tracked
+            || previous_state.dependency_path_hash != path_snapshot->hash
+            || previous_state.dependency_path_count != path_snapshot->count;
 
-        std::ostringstream signature_stream;
-        signature_stream << target.name << '|' << project_target_type_name(target.type) << '|'
-                         << output_file_name(target) << '|' << *toolchain->probe.gxx << '|'
-                         << toolchain->probe.gxx_version << '|';
-        for (const std::string& value : target.include_directories) {
-            signature_stream << "I:" << value << '|';
-        }
-        for (const std::string& value : target.definitions) {
-            signature_stream << "D:" << value << '|';
-        }
-        for (const std::string& value : profile.compiler_arguments) {
-            signature_stream << "A:" << value << '|';
-        }
-        for (std::size_t index = 0; index < target.source_files.size(); ++index) {
-            signature_stream << "S:" << index << ':' << target.source_files[index] << '|';
-        }
-        const std::string target_signature = signature_stream.str();
+        const std::string target_signature =
+            detail::target_signature(target, *toolchain, profile);
 
         std::vector<std::string> object_names;
         std::map<std::string, UnitState> current_units;
+        std::map<std::string, DependencyState> current_dependency_files;
+        DependencySignatureCache dependency_cache;
         bool any_rebuilt = false;
         for (std::size_t index = 0; index < target.source_files.size(); ++index) {
             const std::string& source_relative = target.source_files[index];
@@ -217,21 +170,40 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
                 .timestamp = timestamp,
                 .size = static_cast<std::uint64_t>(source_content.size),
                 .content_hash = source_content.hash,
+                .dependencies = {},
             };
-            current_units[source_relative] = unit_state;
             const std::filesystem::path object_path = object_directory / object_name;
             const auto previous = previous_state.units.find(source_relative);
+            bool dependencies_current = false;
+            if (previous != previous_state.units.end()
+                && previous->second.dependencies_tracked) {
+                dependencies_current = dependencies_are_current(
+                    project,
+                    previous->second.dependencies,
+                    previous_state.dependency_files,
+                    dependency_cache);
+            }
             const bool needs_compile =
                 !std::filesystem::is_regular_file(object_path)
                 || previous == previous_state.units.end()
                 || previous->second.timestamp != unit_state.timestamp
                 || previous->second.size != unit_state.size
                 || previous->second.content_hash != unit_state.content_hash
-                || previous_state.headers.newest != headers.newest
-                || previous_state.headers.count != headers.count
-                || previous_state.headers.content_hash != headers.content_hash
+                || !previous->second.dependencies_tracked
+                || dependency_paths_changed
+                || !dependencies_current
                 || previous_state.target_signature != target_signature;
             if (!needs_compile) {
+                UnitState cached_unit = unit_state;
+                cached_unit.dependencies_tracked = true;
+                cached_unit.dependencies = previous->second.dependencies;
+                for (const std::string& dependency : cached_unit.dependencies) {
+                    const auto cached = dependency_cache.find(dependency);
+                    if (cached != dependency_cache.end() && cached->second) {
+                        current_dependency_files[dependency] = cached->second->state;
+                    }
+                }
+                current_units[source_relative] = std::move(cached_unit);
                 target_result.skipped_units.push_back(source_relative);
                 if (request.on_event) {
                     request.on_event(
@@ -247,23 +219,11 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
                     "compiling " + target.name + ":" + source_relative);
             }
 
-            std::vector<std::string> include_arguments;
-            for (const std::string& include : target.include_directories) {
-                const std::filesystem::path include_path =
-                    project.resolve_project_path(include, path_error);
-                const std::filesystem::path relative =
-                    include_path.lexically_relative(source.parent_path());
-                if (!path_error.empty() || relative.empty() || !is_ascii(relative)) {
-                    target_result.error_code = path_error.empty()
-                                                   ? ErrorCode::unsupported
-                                                   : ErrorCode::path_escape;
-                    target_result.error_message =
-                        "unsupported include directory encoding: " + include;
-                    break;
-                }
-                include_arguments.push_back(relative.generic_string());
-            }
-            if (!target_result.error_message.empty()) {
+            const auto include_arguments =
+                resolve_include_arguments(project, target, source);
+            if (!include_arguments) {
+                target_result.error_code = include_arguments.error().code;
+                target_result.error_message = include_arguments.error().message;
                 break;
             }
 
@@ -274,15 +234,17 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
             compile.configuration = request.configuration;
             compile.compiler_arguments = CompilerService::target_compile_arguments(
                 profile.compiler_arguments,
-                include_arguments,
+                *include_arguments,
                 target.definitions);
             compile.use_profile_arguments = true;
             compile.compile_only = true;
+            compile.capture_dependencies = true;
             compile.cancellation = request.cancellation;
             compile.stop_token = request.stop_token;
             compile.on_standard_output = request.on_standard_output;
             compile.on_standard_error = request.on_standard_error;
             compile.timeout_milliseconds = request.timeout_milliseconds;
+            const auto compile_started = std::filesystem::file_time_type::clock::now();
             const BuildResult compiled = CompilerService::build(compile);
             target_result.standard_output.append(compiled.process.standard_output);
             target_result.standard_error.append(compiled.process.standard_error);
@@ -298,6 +260,40 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
                                                 : compiled.error_message;
                 break;
             }
+            std::string source_check_error;
+            const long long source_timestamp_after =
+                source_timestamp(source, source_check_error);
+            FileContentSignature source_content_after;
+            if (!source_check_error.empty()
+                || (source_check_error.empty()
+                    && !file_content_signature(
+                        source, source_content_after, source_check_error))
+                || source_timestamp_after != timestamp
+                || source_content_after.size != source_content.size
+                || source_content_after.hash != source_content.hash) {
+                target_result.error_code = ErrorCode::conflict;
+                target_result.error_message = source_check_error.empty()
+                                                  ? "source changed during compilation: "
+                                                        + source_relative
+                                                  : source_check_error;
+                break;
+            }
+            const auto captured_dependencies = capture_project_dependencies(
+                project,
+                source,
+                compiled.dependencies,
+                current_dependency_files,
+                dependency_cache,
+                compile_started);
+            if (!captured_dependencies) {
+                target_result.error_code = captured_dependencies.error().code;
+                target_result.error_message = captured_dependencies.error().message;
+                break;
+            }
+            UnitState captured_unit = unit_state;
+            captured_unit.dependencies_tracked = true;
+            captured_unit.dependencies = *captured_dependencies;
+            current_units[source_relative] = std::move(captured_unit);
             target_result.rebuilt_units.push_back(source_relative);
             any_rebuilt = true;
             if (request.on_event) {
@@ -314,13 +310,25 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
             continue;
         }
 
+        const Status stable_inputs = detail::verify_target_inputs_stable(
+            project,
+            *path_snapshot,
+            current_units,
+            current_dependency_files);
+        if (!stable_inputs) {
+            target_result.error_code = stable_inputs.error().code;
+            target_result.error_message = stable_inputs.error().message;
+            all_success = false;
+            remember_target_failure(result, target_result);
+            result.targets.push_back(std::move(target_result));
+            continue;
+        }
+
         const std::string output_name = output_file_name(target);
         const std::filesystem::path output_path = target_directory / output_name;
         const bool need_link = any_rebuilt || !previous_state.linked
                             || !std::filesystem::is_regular_file(output_path)
-                            || previous_state.headers.newest != headers.newest
-                            || previous_state.headers.count != headers.count
-                            || previous_state.headers.content_hash != headers.content_hash
+                            || dependency_paths_changed
                             || previous_state.target_signature != target_signature;
         if (need_link) {
             if (request.on_event) {
@@ -386,7 +394,11 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
             }
         }
         const TargetBuildState next_state{
-            .headers = headers,
+            .headers = {},
+            .dependency_path_hash = path_snapshot->hash,
+            .dependency_path_count = path_snapshot->count,
+            .dependency_paths_tracked = true,
+            .dependency_files = std::move(current_dependency_files),
             .target_signature = target_signature,
             .linked = target_result.success,
             .units = current_units,

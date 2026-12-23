@@ -11,7 +11,13 @@ namespace crystal::ide::detail {
 bool write_json_atomic(
     const std::filesystem::path& path,
     const Json& document,
-    std::string& error) {
+    std::string& error,
+    std::uintmax_t maximum_bytes) {
+    const std::string serialized = document.dump(2);
+    if (maximum_bytes != 0 && serialized.size() >= maximum_bytes) {
+        error = "JSON file exceeds size limit";
+        return false;
+    }
     std::error_code filesystem_error;
     if (!path.parent_path().empty()) {
         std::filesystem::create_directories(path.parent_path(), filesystem_error);
@@ -33,7 +39,7 @@ bool write_json_atomic(
             error = "cannot create temporary JSON file";
             return false;
         }
-        output << document.dump(2) << '\n';
+        output << serialized << '\n';
         output.flush();
         if (!output) {
             error = "cannot write JSON file";

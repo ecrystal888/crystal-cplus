@@ -71,7 +71,7 @@ foreach(project_file IN ITEMS
 )
     check_forbidden_text(
         "${project_file}"
-        "ar.exe;-static;-shared;-mwindows;ProcessRunner;parse_gcc_diagnostics"
+        "ar.exe;-static;-shared;-mwindows;-MMD;-MF;ProcessRunner;parse_gcc_diagnostics;parse_gcc_dependency_file"
     )
 endforeach()
 
@@ -93,12 +93,18 @@ foreach(portable_file IN ITEMS
     src/workbench/diagnostics.cpp
     src/workbench/compiler.cpp
     src/workbench/compiler_adapter.cpp
+    src/workbench/compiler_dependencies.cpp
+    src/workbench/compiler_dependencies.hpp
     src/workbench/compiler_tasks.cpp
     src/workbench/task_scheduler.cpp
     src/workbench/toolchain.cpp
     src/workbench/toolchain_registry.cpp
     src/workbench/project_build.cpp
+    src/workbench/project_build_plan.cpp
+    src/workbench/project_build_plan.hpp
     src/workbench/project_build_task.cpp
+    src/workbench/project_dependencies.cpp
+    src/workbench/project_dependencies.hpp
     src/workbench/project_model.cpp
     src/workbench/project_json.cpp
     src/workbench/project_state.cpp

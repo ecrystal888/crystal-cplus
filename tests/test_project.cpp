@@ -7,7 +7,9 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
+#include <string_view>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -46,6 +48,19 @@ std::string path_to_utf8(const std::filesystem::path& path) {
     return std::string(value.begin(), value.end());
 }
 
+std::string read_file(const std::filesystem::path& path) {
+    std::ifstream input(path, std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(input), {});
+}
+
+void replace_all(std::string& text, std::string_view from, std::string_view to) {
+    std::size_t position = 0;
+    while ((position = text.find(from, position)) != std::string::npos) {
+        text.replace(position, from.size(), to);
+        position += to.size();
+    }
+}
+
 }  // namespace
 
 RP_TEST("project") {
@@ -69,6 +84,12 @@ RP_TEST("project") {
     RP_REQUIRE(console_project.load_from_file(console.project_file, error));
     RP_REQUIRE_EQ(console_project.targets.size(), std::size_t{1});
     RP_REQUIRE_EQ(console_project.targets[0].source_files.size(), std::size_t{2});
+    {
+        std::ofstream output(projects / "console/src/helper.cpp", std::ios::binary);
+        output << "int helper_value() { return 1; }\n";
+    }
+    console_project.targets[0].source_files.push_back("src/helper.cpp");
+    RP_REQUIRE(console_project.save_to_file(console.project_file, error));
 
     ProjectBuildRequest request;
     request.project_file = console.project_file;
@@ -78,7 +99,7 @@ RP_TEST("project") {
     const auto first = ProjectBuildService::build(request);
     RP_REQUIRE(first.success);
     RP_REQUIRE_EQ(first.targets.size(), std::size_t{1});
-    RP_REQUIRE_EQ(first.targets[0].rebuilt_units.size(), std::size_t{2});
+    RP_REQUIRE_EQ(first.targets[0].rebuilt_units.size(), std::size_t{3});
     RP_REQUIRE(std::filesystem::is_regular_file(first.targets[0].output_file));
     const auto run = ProgramRunner::run(RunRequest{
         .executable = first.targets[0].output_file,
@@ -91,7 +112,22 @@ RP_TEST("project") {
     const auto second = ProjectBuildService::build(request);
     RP_REQUIRE(second.success);
     RP_REQUIRE_EQ(second.targets[0].rebuilt_units.size(), std::size_t{0});
-    RP_REQUIRE_EQ(second.targets[0].skipped_units.size(), std::size_t{2});
+    RP_REQUIRE_EQ(second.targets[0].skipped_units.size(), std::size_t{3});
+    const std::filesystem::path unrelated_header =
+        projects / "console/include/unrelated.hpp";
+    {
+        std::ofstream output(unrelated_header, std::ios::binary);
+        output << "#pragma once\n";
+    }
+    const auto after_unrelated_add = ProjectBuildService::build(request);
+    RP_REQUIRE(after_unrelated_add.success);
+    RP_REQUIRE_EQ(after_unrelated_add.targets[0].rebuilt_units.size(), std::size_t{3});
+    RP_REQUIRE_EQ(after_unrelated_add.targets[0].skipped_units.size(), std::size_t{0});
+    append_file(unrelated_header, "// unrelated change\n");
+    const auto after_unrelated_change = ProjectBuildService::build(request);
+    RP_REQUIRE(after_unrelated_change.success);
+    RP_REQUIRE_EQ(after_unrelated_change.targets[0].rebuilt_units.size(), std::size_t{0});
+    RP_REQUIRE_EQ(after_unrelated_change.targets[0].skipped_units.size(), std::size_t{3});
 
     ProjectBuildTask background_task(request);
     RP_REQUIRE(background_task.status() == TaskStatus::pending);
@@ -104,10 +140,66 @@ RP_TEST("project") {
     RP_REQUIRE(cancelled_task.status() == TaskStatus::cancelled);
     RP_REQUIRE(!cancelled_task.wait().success);
 
-    append_file(projects / "console/include/greeting.hpp", "// header change\n");
+    const std::filesystem::path greeting_header =
+        projects / "console/include/greeting.hpp";
+    append_file(greeting_header, "// header change\n");
+    const auto after_header_append = ProjectBuildService::build(request);
+    RP_REQUIRE(after_header_append.success);
+    RP_REQUIRE_EQ(after_header_append.targets[0].rebuilt_units.size(), std::size_t{2});
+    RP_REQUIRE_EQ(after_header_append.targets[0].skipped_units.size(), std::size_t{1});
+    const auto greeting_time = std::filesystem::last_write_time(greeting_header);
+    std::string greeting_contents = read_file(greeting_header);
+    RP_REQUIRE(!greeting_contents.empty());
+    greeting_contents[greeting_contents.size() - 2U] = 'E';
+    {
+        std::ofstream output(greeting_header, std::ios::binary | std::ios::trunc);
+        output << greeting_contents;
+    }
+    std::error_code greeting_timestamp_error;
+    std::filesystem::last_write_time(
+        greeting_header, greeting_time, greeting_timestamp_error);
+    RP_REQUIRE(!greeting_timestamp_error);
     const auto after_header = ProjectBuildService::build(request);
     RP_REQUIRE(after_header.success);
     RP_REQUIRE_EQ(after_header.targets[0].rebuilt_units.size(), std::size_t{2});
+    RP_REQUIRE_EQ(after_header.targets[0].skipped_units.size(), std::size_t{1});
+
+    const std::filesystem::path nested_header =
+        projects / "console/include/detail/nested.hpp";
+    std::filesystem::create_directories(nested_header.parent_path());
+    {
+        std::ofstream output(nested_header, std::ios::binary);
+        output << "#pragma once\n#define NESTED_VALUE 1\n";
+    }
+    append_file(greeting_header, "#include \"detail/nested.hpp\"\n");
+    const auto after_nested_add = ProjectBuildService::build(request);
+    RP_REQUIRE(after_nested_add.success);
+    RP_REQUIRE_EQ(after_nested_add.targets[0].rebuilt_units.size(), std::size_t{3});
+    append_file(nested_header, "// nested change\n");
+    const auto after_nested_change = ProjectBuildService::build(request);
+    RP_REQUIRE(after_nested_change.success);
+    RP_REQUIRE_EQ(after_nested_change.targets[0].rebuilt_units.size(), std::size_t{2});
+    RP_REQUIRE_EQ(after_nested_change.targets[0].skipped_units.size(), std::size_t{1});
+
+    const std::filesystem::path console_state =
+        projects / "console/.crystal-build/release/app/state.json";
+    std::string legacy_state = read_file(console_state);
+    RP_REQUIRE(legacy_state.find("dependencyFiles") != std::string::npos);
+    RP_REQUIRE(legacy_state.find("\"dependencies\": [") != std::string::npos);
+    replace_all(legacy_state, "\"dependencyPathsTracked\": true",
+                "\"dependencyPathsTracked\": false");
+    replace_all(legacy_state, "\"dependenciesTracked\": true",
+                "\"dependenciesTracked\": false");
+    {
+        std::ofstream output(console_state, std::ios::binary | std::ios::trunc);
+        output << legacy_state;
+    }
+    const auto migrated_state = ProjectBuildService::build(request);
+    RP_REQUIRE(migrated_state.success);
+    RP_REQUIRE_EQ(migrated_state.targets[0].rebuilt_units.size(), std::size_t{3});
+    const auto migrated_state_cache = ProjectBuildService::build(request);
+    RP_REQUIRE(migrated_state_cache.success);
+    RP_REQUIRE_EQ(migrated_state_cache.targets[0].rebuilt_units.size(), std::size_t{0});
 
     RP_REQUIRE(ProjectBuildService::clean(console.project_file, error));
     RP_REQUIRE(!std::filesystem::exists(projects / "console/.crystal-build"));
@@ -128,6 +220,105 @@ RP_TEST("project") {
         RP_REQUIRE_EQ(built.targets.size(), std::size_t{1});
         RP_REQUIRE(std::filesystem::is_regular_file(built.targets[0].output_file));
     }
+
+    const auto conditional_created = crystal::ide::create_project_from_template(
+        "console-cpp", "Conditional", projects / "conditional");
+    RP_REQUIRE(conditional_created.success);
+    {
+        std::ofstream output(
+            projects / "conditional/src/main.cpp",
+            std::ios::binary | std::ios::trunc);
+        output << "#include <cstdio>\n"
+                  "#if __has_include(\"optional_feature.hpp\")\n"
+                  "#include \"optional_feature.hpp\"\n"
+                  "#else\n"
+                  "#define OPTIONAL_VALUE 0\n"
+                  "#endif\n"
+                  "int main() { std::printf(\"%d\", OPTIONAL_VALUE); return 0; }\n";
+    }
+    request.project_file = conditional_created.project_file;
+    const auto conditional_first = ProjectBuildService::build(request);
+    RP_REQUIRE(conditional_first.success);
+    const auto conditional_run_before = ProgramRunner::run(RunRequest{
+        .executable = conditional_first.targets[0].output_file,
+    });
+    RP_REQUIRE(conditional_run_before.started);
+    RP_REQUIRE_EQ(conditional_run_before.standard_output, std::string("0"));
+    {
+        std::ofstream output(
+            projects / "conditional/src/optional_feature.hpp",
+            std::ios::binary | std::ios::trunc);
+        output << "#pragma once\n#define OPTIONAL_VALUE 7\n";
+    }
+    const auto conditional_second = ProjectBuildService::build(request);
+    RP_REQUIRE(conditional_second.success);
+    RP_REQUIRE_EQ(conditional_second.targets[0].rebuilt_units.size(), std::size_t{2});
+    const auto conditional_run_after = ProgramRunner::run(RunRequest{
+        .executable = conditional_second.targets[0].output_file,
+    });
+    RP_REQUIRE(conditional_run_after.started);
+    RP_REQUIRE_EQ(conditional_run_after.standard_output, std::string("7"));
+
+    const auto shadow_created = crystal::ide::create_project_from_template(
+        "console-cpp", "Shadowed", projects / "shadowed");
+    RP_REQUIRE(shadow_created.success);
+    {
+        std::ofstream output(
+            projects / "shadowed/include/feature.hpp",
+            std::ios::binary | std::ios::trunc);
+        output << "#pragma once\n#define FEATURE_VALUE 1\n";
+    }
+    {
+        std::ofstream output(
+            projects / "shadowed/src/main.cpp",
+            std::ios::binary | std::ios::trunc);
+        output << "#include <cstdio>\n"
+                  "#include \"feature.hpp\"\n"
+                  "int main() { std::printf(\"%d\", FEATURE_VALUE); return 0; }\n";
+    }
+    request.project_file = shadow_created.project_file;
+    const auto shadow_first = ProjectBuildService::build(request);
+    RP_REQUIRE(shadow_first.success);
+    const auto shadow_run_before = ProgramRunner::run(RunRequest{
+        .executable = shadow_first.targets[0].output_file,
+    });
+    RP_REQUIRE(shadow_run_before.started);
+    RP_REQUIRE_EQ(shadow_run_before.standard_output, std::string("1"));
+    {
+        std::ofstream output(
+            projects / "shadowed/src/feature.hpp",
+            std::ios::binary | std::ios::trunc);
+        output << "#pragma once\n#define FEATURE_VALUE 2\n";
+    }
+    const auto shadow_second = ProjectBuildService::build(request);
+    RP_REQUIRE(shadow_second.success);
+    const auto shadow_run_after = ProgramRunner::run(RunRequest{
+        .executable = shadow_second.targets[0].output_file,
+    });
+    RP_REQUIRE(shadow_run_after.started);
+    RP_REQUIRE_EQ(shadow_run_after.standard_output, std::string("2"));
+
+    {
+        std::ofstream output(
+            projects / "outside-dependency.hpp",
+            std::ios::binary | std::ios::trunc);
+        output << "#pragma once\n#define OUTSIDE_VALUE 9\n";
+    }
+    const auto external_dependency_created =
+        crystal::ide::create_project_from_template(
+            "console-c", "ExternalDependency", projects / "external-dependency");
+    RP_REQUIRE(external_dependency_created.success);
+    {
+        std::ofstream output(
+            projects / "external-dependency/src/main.c",
+            std::ios::binary | std::ios::trunc);
+        output << "#include \"../../outside-dependency.hpp\"\n"
+                  "int main(void) { return OUTSIDE_VALUE == 9 ? 0 : 1; }\n";
+    }
+    request.project_file = external_dependency_created.project_file;
+    const auto external_dependency_build = ProjectBuildService::build(request);
+    RP_REQUIRE(!external_dependency_build.success);
+    RP_REQUIRE(external_dependency_build.error_code == ErrorCode::path_escape);
 
     const auto same_time_created = crystal::ide::create_project_from_template(
         "console-c", "SameTime", projects / "same-time");
@@ -160,6 +351,24 @@ RP_TEST("project") {
     const auto state_recovery = ProjectBuildService::build(request);
     RP_REQUIRE(state_recovery.success);
     RP_REQUIRE_EQ(state_recovery.targets[0].rebuilt_units.size(), std::size_t{1});
+
+    {
+        std::ofstream output(same_time_source, std::ios::binary | std::ios::trunc);
+        output << "#include \"generated_later.hpp\"\n"
+                  "int main(void) { return generated_later(); }\n";
+    }
+    const auto missing_dependency = ProjectBuildService::build(request);
+    RP_REQUIRE(!missing_dependency.success);
+    RP_REQUIRE(missing_dependency.error_code == ErrorCode::build_failed);
+    {
+        std::ofstream output(
+            projects / "same-time/src/generated_later.hpp",
+            std::ios::binary | std::ios::trunc);
+        output << "#pragma once\ninline int generated_later() { return 0; }\n";
+    }
+    const auto recovered_dependency = ProjectBuildService::build(request);
+    RP_REQUIRE(recovered_dependency.success);
+    RP_REQUIRE_EQ(recovered_dependency.targets[0].rebuilt_units.size(), std::size_t{1});
 
     const auto removed_created = crystal::ide::create_project_from_template(
         "console-cpp", "RemovedSource", projects / "removed-source");
