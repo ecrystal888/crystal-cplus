@@ -4,7 +4,7 @@
 |---|---|---|---|
 | CR-PLAT-001 | `process.cpp`、稳定 ProcessResult 分类、`directory_watcher.cpp` | `test_process` 路径/超时/取消/watcher、句柄与进程树探针 | verified |
 | CR-TASK-001 | `ProcessInputBuffer`、Build/Run/CompileAndRunTask、固定池、富进度事件、稳定执行错误码 | `test_tasks` 取消/超时/非零退出、`test_session` 进度统计、`test_process` | verified |
-| CR-TOOL-001 | `toolchain.cpp`、可选错误分类、Status 注册表合同、有界存储、受信任 include 根、`WorkbenchSession` | `test_toolchain` 双层 API/分类/持久化、`test_session`、`test_cli` | verified |
+| CR-TOOL-001 | `toolchain.cpp`、可选错误分类、原生 Status 注册表核心、有界存储、受信任 include 根、`WorkbenchSession` | `test_toolchain` 原生 Status/兼容外观/持久化、`test_session`、`test_cli` | verified |
 | CR-BUILD-001 | `CompilerService`、链接适配器、结构化构建错误 | `test_compiler`/`test_tasks` 失败与取消分类、`test_cli` | verified |
 | CR-MAP-001 | `#line` SourceMap、诊断回映、调试前缀映射 | Unicode 文件名 `__FILE__`、二进制临时前缀检查 | verified-windows |
 | CR-PROJ-001 | `ProjectFile`、五种模板、结构化创建错误 | `test_project`、`test_session` 重复/非法项目回归、项目 CLI | verified |

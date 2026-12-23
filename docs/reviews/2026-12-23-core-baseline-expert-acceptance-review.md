@@ -27,7 +27,6 @@
 
 ## 非阻断待演进项
 
-- `ToolchainRegistry` 的 Status 兼容重载仍通过英文消息映射错误码，后续应把核心实现改为原生 Status，文本仅用于展示。
 - TaskScheduler 对历史任务和进度记录尚无上限，长期 GUI 会话前应增加保留策略或显式 prune。
 - GUI 专用 application contracts 尚未独立，G4B 编码前应避免 Qt 直接暴露具体 project/compiler/toolchain 实现类型。
 - path-index 依赖目录时间戳，后续可用 USN/文件系统事件代次降低时间戳精度和快速重命名边界。
@@ -39,7 +38,7 @@
 |---|---|---|
 | CR-PLAT-001 | verified | Win32 进程、句柄白名单、Job Object、watcher、ProcessResult error_code |
 | CR-TASK-001 | verified | 固定池、Run/ProjectBuild、取消、富进度、终态事件/快照 |
-| CR-TOOL-001 | verified | Status 重载、跨进程锁、有界 JSON、trusted include、增量跟踪 |
+| CR-TOOL-001 | verified | 原生 Status 核心、兼容外观、跨进程锁、有界 JSON、trusted include、增量跟踪 |
 | CR-BUILD-001 | verified | C/C++、Unicode、SourceMap、四类产物、稳定构建/执行错误 |
 | CR-MAP-001 | verified-windows | 中文路径、诊断、`__FILE__`、Debug 路径；G4B 需 GDB 栈帧复核 |
 | CR-PROJ-001/002/003 | verified | 模型/模板、依赖捕获、路径索引、并行进度、SDK 信任、锁与 containment |
@@ -53,7 +52,7 @@
 
 - Debug CTest：9/9
 - Release CTest：9/9
-- Release 连续两次清洁构建 SHA-256：`F247106AC9FEBF5DC3A19A231F7566CB24F7229755E435936566784858BAF1B3`
+- Release 连续两次清洁构建 SHA-256：`080895E38C5FAAC5CC09F1CCE5F7FCB1FCBFBC8F0A530F87172E0153AAE93465`
 - 组件检查：GCC/GDB/Make/CMake/Ninja/Git for Windows/GitHub MCP/GitHub CLI/nlohmann-json 均为 `current`
 - 工作区：干净
 
@@ -61,5 +60,4 @@
 
 1. 完成许可证与 Qt 6.12.1 授权方案 ADR 决策并冻结。
 2. 在 G4B 前冻结 GUI contracts、任务历史保留策略和 GDB 栈帧 SourceMap 验收脚本。
-3. 将 ToolchainRegistry 核心操作迁为原生 Status，消除错误文本反推。
-4. 确认版本策略：继续 0.3.1 开发基线，或为验收提交创建新的语义化标签与发布记录。
+3. 确认版本策略：继续 0.3.1 开发基线，或为验收提交创建新的语义化标签与发布记录。

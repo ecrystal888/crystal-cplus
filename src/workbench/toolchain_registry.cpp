@@ -66,53 +66,6 @@ std::optional<ToolchainSource> parse_source(const std::string& value) {
     return std::nullopt;
 }
 
-ErrorCode load_error_code(const std::string& error) {
-    if (error.starts_with("cannot inspect")
-        || error.starts_with("cannot open")
-        || error.starts_with("cannot read")
-        || error.starts_with("JSON file")
-        || error.starts_with("JSON nesting")) {
-        return ErrorCode::io_error;
-    }
-    return ErrorCode::toolchain_unavailable;
-}
-
-ErrorCode add_error_code(const std::string& error) {
-    if (error.find("already exists") != std::string::npos
-        || error.find("cannot replace a bundled") != std::string::npos) {
-        return ErrorCode::conflict;
-    }
-    return ErrorCode::invalid_argument;
-}
-
-ErrorCode remove_error_code(const std::string& error) {
-    if (error == "toolchain not found") {
-        return ErrorCode::not_found;
-    }
-    return ErrorCode::conflict;
-}
-
-ErrorCode enabled_error_code(const std::string& error) {
-    if (error == "toolchain not found") {
-        return ErrorCode::not_found;
-    }
-    return ErrorCode::conflict;
-}
-
-ErrorCode select_error_code(const std::string& error) {
-    if (error == "toolchain not found") {
-        return ErrorCode::not_found;
-    }
-    return ErrorCode::toolchain_unavailable;
-}
-
-ErrorCode reprobe_error_code(const std::string& error) {
-    if (error == "toolchain not found") {
-        return ErrorCode::not_found;
-    }
-    return ErrorCode::invalid_argument;
-}
-
 Json definition_to_json(const ToolchainDefinition& definition) {
     Json profiles = Json::array();
     for (const BuildProfile& profile : definition.profiles) {
@@ -138,32 +91,35 @@ Json definition_to_json(const ToolchainDefinition& definition) {
 
 }  // namespace
 
-bool ToolchainRegistry::load_from_file(
-    const std::filesystem::path& path,
-    std::string& error) {
+Status ToolchainRegistry::load_from_file(const std::filesystem::path& path) {
     toolchains_.clear();
     default_toolchain_id_.clear();
     std::error_code filesystem_error;
     if (!std::filesystem::exists(path, filesystem_error)) {
         if (filesystem_error) {
-            error = "cannot inspect registry file: " + filesystem_error.message();
-            return false;
+            return std::unexpected(Error{
+                ErrorCode::io_error,
+                "cannot inspect registry file: " + filesystem_error.message(),
+            });
         }
-        return true;
+        return {};
     }
     Json document;
+    std::string error;
     if (!detail::json_support::read_file(
             path,
             registry_file_limit,
             registry_depth_limit,
             document,
             error)) {
-        return false;
+        return std::unexpected(Error{ErrorCode::io_error, std::move(error)});
     }
     try {
         if (document.value("schemaVersion", 0) != 1) {
-            error = "unsupported toolchain registry schema";
-            return false;
+            return std::unexpected(Error{
+                ErrorCode::toolchain_unavailable,
+                "unsupported toolchain registry schema",
+            });
         }
         default_toolchain_id_ = document.value("defaultToolchain", "");
         for (const Json& item : document.at("toolchains")) {
@@ -211,27 +167,31 @@ bool ToolchainRegistry::load_from_file(
         if (!default_toolchain_id_.empty()) {
             const ToolchainDefinition* selected = find(default_toolchain_id_);
             if (selected == nullptr || !selected->enabled) {
-                error = "default toolchain is missing or disabled";
-                return false;
+                return std::unexpected(Error{
+                    ErrorCode::toolchain_unavailable,
+                    "default toolchain is missing or disabled",
+                });
             }
         }
-        return true;
+        return {};
     } catch (const std::exception& exception) {
-        error = std::string("invalid toolchain registry: ") + exception.what();
-        return false;
+        return std::unexpected(Error{
+            ErrorCode::toolchain_unavailable,
+            std::string("invalid toolchain registry: ") + exception.what(),
+        });
     }
 }
 
-bool ToolchainRegistry::save_to_file(
-    const std::filesystem::path& path,
-    std::string& error) const {
+Status ToolchainRegistry::save_to_file(const std::filesystem::path& path) const {
     std::error_code filesystem_error;
     if (!path.parent_path().empty()) {
         std::filesystem::create_directories(path.parent_path(), filesystem_error);
     }
     if (filesystem_error) {
-        error = "cannot create registry directory: " + filesystem_error.message();
-        return false;
+        return std::unexpected(Error{
+            ErrorCode::io_error,
+            "cannot create registry directory: " + filesystem_error.message(),
+        });
     }
     Json document{
         {"schemaVersion", 1},
@@ -243,44 +203,54 @@ bool ToolchainRegistry::save_to_file(
     }
     const std::string temporary_suffix = platform::secure_random_hex(8);
     if (temporary_suffix.empty()) {
-        error = "cannot generate temporary registry filename";
-        return false;
+        return std::unexpected(Error{
+            ErrorCode::io_error,
+            "cannot generate temporary registry filename",
+        });
     }
     std::filesystem::path temporary = path;
     temporary += std::filesystem::path(".tmp." + temporary_suffix);
     {
         std::ofstream output(temporary, std::ios::binary | std::ios::trunc);
         if (!output) {
-            error = "cannot create temporary registry file";
-            return false;
+            return std::unexpected(Error{
+                ErrorCode::io_error,
+                "cannot create temporary registry file",
+            });
         }
         output << document.dump(2) << '\n';
         output.flush();
         if (!output) {
-            error = "cannot write registry file";
-            return false;
+            return std::unexpected(Error{
+                ErrorCode::io_error,
+                "cannot write registry file",
+            });
         }
     }
+    std::string error;
     if (!platform::replace_file(temporary, path, error)) {
         std::filesystem::remove(temporary, filesystem_error);
-        return false;
+        return std::unexpected(Error{ErrorCode::io_error, std::move(error)});
     }
-    return true;
+    return {};
 }
 
-bool ToolchainRegistry::add_or_update(
+Status ToolchainRegistry::add_or_update(
     ToolchainDefinition definition,
-    bool replace_existing,
-    std::string& error) {
+    bool replace_existing) {
     if (definition.id.empty() || definition.name.empty() || definition.root.empty()) {
-        error = "toolchain id, name and root are required";
-        return false;
+        return std::unexpected(Error{
+            ErrorCode::invalid_argument,
+            "toolchain id, name and root are required",
+        });
     }
     for (const std::filesystem::path& directory :
          definition.trusted_include_directories) {
         if (directory.empty() || !directory.is_absolute()) {
-            error = "trusted include directory must be absolute";
-            return false;
+            return std::unexpected(Error{
+                ErrorCode::invalid_argument,
+                "trusted include directory must be absolute",
+            });
         }
     }
     if (definition.profiles.empty()) {
@@ -297,12 +267,16 @@ bool ToolchainRegistry::add_or_update(
     if (iterator != toolchains_.end()) {
         if (iterator->source == ToolchainSource::bundled
             && definition.source != ToolchainSource::bundled) {
-            error = "discovered or user toolchains cannot replace a bundled toolchain";
-            return false;
+            return std::unexpected(Error{
+                ErrorCode::conflict,
+                "discovered or user toolchains cannot replace a bundled toolchain",
+            });
         }
         if (!replace_existing) {
-            error = "toolchain id already exists";
-            return false;
+            return std::unexpected(Error{
+                ErrorCode::conflict,
+                "toolchain id already exists",
+            });
         }
         *iterator = std::move(definition);
     } else {
@@ -312,21 +286,25 @@ bool ToolchainRegistry::add_or_update(
         && toolchains_.back().source != ToolchainSource::discovered) {
         default_toolchain_id_ = toolchains_.back().id;
     }
-    return true;
+    return {};
 }
 
-bool ToolchainRegistry::remove(const std::string& id, std::string& error) {
+Status ToolchainRegistry::remove(const std::string& id) {
     const auto iterator = std::find_if(
         toolchains_.begin(), toolchains_.end(), [&id](const auto& item) {
             return item.id == id;
         });
     if (iterator == toolchains_.end()) {
-        error = "toolchain not found";
-        return false;
+        return std::unexpected(Error{
+            ErrorCode::not_found,
+            "toolchain not found",
+        });
     }
     if (iterator->source == ToolchainSource::bundled) {
-        error = "bundled toolchains can be disabled but not removed";
-        return false;
+        return std::unexpected(Error{
+            ErrorCode::conflict,
+            "bundled toolchains can be disabled but not removed",
+        });
     }
     toolchains_.erase(iterator);
     if (default_toolchain_id_ == id) {
@@ -339,116 +317,137 @@ bool ToolchainRegistry::remove(const std::string& id, std::string& error) {
             default_toolchain_id_ = replacement->id;
         }
     }
-    return true;
+    return {};
+}
+
+Status ToolchainRegistry::set_enabled(const std::string& id, bool enabled) {
+    ToolchainDefinition* definition = find(id);
+    if (definition == nullptr) {
+        return std::unexpected(Error{
+            ErrorCode::not_found,
+            "toolchain not found",
+        });
+    }
+    if (!enabled && default_toolchain_id_ == id) {
+        return std::unexpected(Error{
+            ErrorCode::conflict,
+            "select another default toolchain before disabling this one",
+        });
+    }
+    definition->enabled = enabled;
+    return {};
+}
+
+Status ToolchainRegistry::select_default(const std::string& id) {
+    const ToolchainDefinition* definition = find(id);
+    if (definition == nullptr) {
+        return std::unexpected(Error{
+            ErrorCode::not_found,
+            "toolchain not found",
+        });
+    }
+    if (!definition->enabled) {
+        return std::unexpected(Error{
+            ErrorCode::toolchain_unavailable,
+            "cannot select a disabled toolchain",
+        });
+    }
+    if (!definition->probe.ready()) {
+        return std::unexpected(Error{
+            ErrorCode::toolchain_unavailable,
+            "cannot select a toolchain that is not ready",
+        });
+    }
+    default_toolchain_id_ = id;
+    return {};
+}
+
+Status ToolchainRegistry::reprobe(const std::string& id) {
+    ToolchainDefinition* definition = find(id);
+    if (definition == nullptr) {
+        return std::unexpected(Error{
+            ErrorCode::not_found,
+            "toolchain not found",
+        });
+    }
+    definition->probe = probe_toolchain(definition->root);
+    return {};
+}
+
+bool ToolchainRegistry::load_from_file(
+    const std::filesystem::path& path,
+    std::string& error) {
+    const Status loaded = load_from_file(path);
+    if (loaded) {
+        return true;
+    }
+    error = loaded.error().message;
+    return false;
+}
+
+bool ToolchainRegistry::save_to_file(
+    const std::filesystem::path& path,
+    std::string& error) const {
+    const Status saved = save_to_file(path);
+    if (saved) {
+        return true;
+    }
+    error = saved.error().message;
+    return false;
+}
+
+bool ToolchainRegistry::add_or_update(
+    ToolchainDefinition definition,
+    bool replace_existing,
+    std::string& error) {
+    const Status added =
+        add_or_update(std::move(definition), replace_existing);
+    if (added) {
+        return true;
+    }
+    error = added.error().message;
+    return false;
+}
+
+bool ToolchainRegistry::remove(const std::string& id, std::string& error) {
+    const Status removed = remove(id);
+    if (removed) {
+        return true;
+    }
+    error = removed.error().message;
+    return false;
 }
 
 bool ToolchainRegistry::set_enabled(
     const std::string& id,
     bool enabled,
     std::string& error) {
-    ToolchainDefinition* definition = find(id);
-    if (definition == nullptr) {
-        error = "toolchain not found";
-        return false;
+    const Status changed = set_enabled(id, enabled);
+    if (changed) {
+        return true;
     }
-    if (!enabled && default_toolchain_id_ == id) {
-        error = "select another default toolchain before disabling this one";
-        return false;
-    }
-    definition->enabled = enabled;
-    return true;
+    error = changed.error().message;
+    return false;
 }
 
-bool ToolchainRegistry::select_default(const std::string& id, std::string& error) {
-    const ToolchainDefinition* definition = find(id);
-    if (definition == nullptr) {
-        error = "toolchain not found";
-        return false;
+bool ToolchainRegistry::select_default(
+    const std::string& id,
+    std::string& error) {
+    const Status selected = select_default(id);
+    if (selected) {
+        return true;
     }
-    if (!definition->enabled) {
-        error = "cannot select a disabled toolchain";
-        return false;
-    }
-    if (!definition->probe.ready()) {
-        error = "cannot select a toolchain that is not ready";
-        return false;
-    }
-    default_toolchain_id_ = id;
-    return true;
+    error = selected.error().message;
+    return false;
 }
 
 bool ToolchainRegistry::reprobe(const std::string& id, std::string& error) {
-    ToolchainDefinition* definition = find(id);
-    if (definition == nullptr) {
-        error = "toolchain not found";
-        return false;
+    const Status reprobed = reprobe(id);
+    if (reprobed) {
+        return true;
     }
-    definition->probe = probe_toolchain(definition->root);
-    return true;
-}
-
-Status ToolchainRegistry::load_from_file(const std::filesystem::path& path) {
-    std::string error;
-    if (load_from_file(path, error)) {
-        return {};
-    }
-    const ErrorCode code = load_error_code(error);
-    return std::unexpected(Error{code, std::move(error)});
-}
-
-Status ToolchainRegistry::save_to_file(const std::filesystem::path& path) const {
-    std::string error;
-    if (save_to_file(path, error)) {
-        return {};
-    }
-    return std::unexpected(Error{ErrorCode::io_error, std::move(error)});
-}
-
-Status ToolchainRegistry::add_or_update(
-    ToolchainDefinition definition,
-    bool replace_existing) {
-    std::string error;
-    if (add_or_update(std::move(definition), replace_existing, error)) {
-        return {};
-    }
-    const ErrorCode code = add_error_code(error);
-    return std::unexpected(Error{code, std::move(error)});
-}
-
-Status ToolchainRegistry::remove(const std::string& id) {
-    std::string error;
-    if (remove(id, error)) {
-        return {};
-    }
-    const ErrorCode code = remove_error_code(error);
-    return std::unexpected(Error{code, std::move(error)});
-}
-
-Status ToolchainRegistry::set_enabled(const std::string& id, bool enabled) {
-    std::string error;
-    if (set_enabled(id, enabled, error)) {
-        return {};
-    }
-    const ErrorCode code = enabled_error_code(error);
-    return std::unexpected(Error{code, std::move(error)});
-}
-
-Status ToolchainRegistry::select_default(const std::string& id) {
-    std::string error;
-    if (select_default(id, error)) {
-        return {};
-    }
-    const ErrorCode code = select_error_code(error);
-    return std::unexpected(Error{code, std::move(error)});
-}
-
-Status ToolchainRegistry::reprobe(const std::string& id) {
-    std::string error;
-    if (reprobe(id, error)) {
-        return {};
-    }
-    const ErrorCode code = reprobe_error_code(error);
-    return std::unexpected(Error{code, std::move(error)});
+    error = reprobed.error().message;
+    return false;
 }
 
 ToolchainDefinition* ToolchainRegistry::find(const std::string& id) {

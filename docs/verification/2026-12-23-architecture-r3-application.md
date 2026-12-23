@@ -2,7 +2,7 @@
 
 - Debug CTest：9/9 通过
 - Release CTest：9/9 通过
-- Release 两次清洁构建 SHA-256：`F247106AC9FEBF5DC3A19A231F7566CB24F7229755E435936566784858BAF1B3`
+- Release 两次清洁构建 SHA-256：`080895E38C5FAAC5CC09F1CCE5F7FCB1FCBFBC8F0A530F87172E0153AAE93465`
 
 ## 新增应用层目标
 
@@ -44,6 +44,7 @@
 - `CompileAndRunResult` 增加稳定 `ErrorCode`；新增 `execution_failed` 区分程序启动、取消、超时与非零退出。
 - `ProcessResult` 增加稳定 `error_code`，区分参数、未找到、IO、启动失败、超时、取消和非零退出；`ToolchainInfo::error_code` 为可选稳定分类并写入 JSON。
 - `ToolchainRegistry` 为 load/save/增删改/启停/默认选择/重探测提供无出参 `Status` 重载；旧 bool/string 重载继续保留并委托新合同语义。
+- `ToolchainRegistry` 核心操作现直接返回原生 `Status`，错误码不再由英文消息反推；旧 bool/string 方法只读取 `Status::error()` 并作为兼容外观。
 - `TaskStatus`、`TaskPhase`、`TaskKind`、`TaskEvent`、`TaskSnapshot` 为 GUI/CLI 共享合同。
 
 ## CompilerAdapter 边界
@@ -105,7 +106,7 @@
 - 项目事件已包含 target、unit、cached/compiled、link、state saved 和 target completed 信息；单文件构建阶段仍较粗。
 - project.cpp 已拆为 `project_json` 70 行、`project_model` 234 行、`project_templates` 173 行、`project_state` 190 行、`project_workspace` 51 行、`project_build_plan` 140 行、`project_path_index` 357 行、`project_dependencies` 243 行、`project_compile` 182 行、`project_progress` 66 行、`project_build_task` 69 行、`project_build` 529 行；公共 project.hpp 保持兼容。
 - `project_state` 负责 schema v2 状态和原子保存；`project_dependencies` 负责路径集合、唯一文件签名、缓存与稳定性校验；`project_compile` 负责有界并行单元执行；`project_progress` 负责富进度计数与串行回调；`project_build` 保留目标循环、链接和状态编排。
-- `ProcessResult`、`ToolchainInfo` 和 `ToolchainRegistry` 已提供稳定错误分类；旧 bool/string 外观保留用于兼容，内部新流程使用 Status。
+- `ProcessResult`、`ToolchainInfo` 和 `ToolchainRegistry` 核心均已提供原生稳定错误分类；旧文本/bool 外观仅用于兼容。
 - `project_build.cpp` 已不再包含 GCC 工具/选项、depfile 解析或直接进程调用，只保留目标规划、并行调度、监视/复核、状态提交和事件编排；当前 529 行。
 - CLI 已拆为 dispatcher、command support、toolchain、build/run、project 五个实现文件；最大文件 `build_commands.cpp` 318 行，单一 `commands.cpp` 从 828 行降至 28 行。
 - `crystal_application` 按用例拆为 `workbench_session.cpp` 56 行、`workbench_projects.cpp` 100 行和 `workbench_toolchains.cpp` 410 行。

@@ -62,7 +62,7 @@ crystal_workbench (INTERFACE composition facade)
 - `project_progress` 统一计算项目单元进度与耗时，`TaskEvent` 为 GUI/CLI 暴露完成、总数、重建、缓存与耗时字段。
 - 外部 include 信任归属于工具链注册表；项目只能消费受信任根，未登记外部依赖继续触发 containment 拒绝。
 - 进程执行结果提供稳定 `ErrorCode`，工具链探测以可选错误码表示不可用/参数/IO 分类，同时保留原有 `termination_reason`、缺失工具和文本字段。
-- `ToolchainRegistry` 提供 Status 重载作为新合同，Session 与项目构建不再解析文本；旧 bool/string 重载作为兼容外观委托同一操作。
+- `ToolchainRegistry` 核心操作直接返回 Status，Session 与项目构建不再解析文本；旧 bool/string 重载只读取 Status 错误消息作为兼容外观。
 - 构建期目录监视以 `crystal_platform::DirectoryChangeWatcher` 暴露，Win32 重叠 I/O、通知解析和内部目录过滤留在平台层；上层仅消费 changed/failed 状态并保留扫描回退。
 - `project_path_index` 持久化目录级时间戳/成员索引，以增量扫描生成路径集合哈希；索引属于构建缓存，损坏或版本不符时安全回退全量扫描。
 - `WorkbenchSession` 已统一工具链与项目用例；展示层通过 Session 创建/读取/清理/构建项目并探测工具链，架构守卫禁止直接调用领域服务或进程执行器。

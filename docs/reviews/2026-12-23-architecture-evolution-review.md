@@ -159,3 +159,5 @@ R2 适配器文件拆补充：CompilerAdapter 的目标参数与链接实现独�
 构建期目录监视推进：crystal_platform 新增 DirectoryChangeWatcher（ReadDirectoryChangesW 重叠 I/O），项目构建在初始快照后以 scoped watcher 替代各目标重复全树扫描，忽略 .crystal-build/.git，失败自动回退扫描。Debug/Release 9/9，Release 两次清洁构建 SHA-256 均为 `ADEECCF5BE419BB3927D8C35CC41A5FA5CF38664EF192AF791FE0B85312B5C27`。
 
 目录代次索引推进：新增 project_path_index，按目录时间戳和直接成员持久化 `.crystal-build/path-index.json`，未变化目录复用、变化目录增量重扫；损坏索引自动回退并重写。Debug/Release 9/9，Release 两次清洁构建 SHA-256 均为 `50853F06897035A34AE40BF8D7CE29232DC4BA49A809ECE5E15CBBF804E1969E`。
+
+注册表原生 Status 收口：ToolchainRegistry 的 load/save/增删改/启停/选择/重探测核心直接返回 Status，删除英文消息反推；旧 bool/string 方法仅转换 Status 错误消息。Debug/Release 9/9，Release 两次清洁构建 SHA-256 均为 `080895E38C5FAAC5CC09F1CCE5F7FCB1FCBFBC8F0A530F87172E0153AAE93465`。

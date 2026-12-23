@@ -37,7 +37,7 @@
 
 - Debug CTest：9/9 通过
 - Release CTest：9/9 通过
-- Release 连续两次清洁构建 SHA-256：`F247106AC9FEBF5DC3A19A231F7566CB24F7229755E435936566784858BAF1B3`
+- Release 连续两次清洁构建 SHA-256：`080895E38C5FAAC5CC09F1CCE5F7FCB1FCBFBC8F0A530F87172E0153AAE93465`
 - `tests/test_project.cpp`：覆盖共享依赖选择性重建、传递依赖、内容/时间戳/大小冲突、`__has_include`、遮蔽、缺失恢复、旧状态迁移、项目外依赖和状态去重结构。
 - `tests/test_compiler.cpp`：覆盖 depfile 解析成功/失败、资源上限、中文与空格路径、参数覆盖防护。
 - 并行迭代：`project_compile` 有界编译池、`--jobs N`、共享取消、回调串行化和稳定结果合并已通过并发生成警告回归。
@@ -45,7 +45,7 @@
 - 终态进度：任务终态事件和 `TaskSnapshot` 保留最终进度，GUI 轮询和完成通知得到一致数据。
 - 受信任 SDK：工具链注册表持久化受信任 include 根，自动注入编译参数并跟踪外部已引用头文件，未登记外部头继续被拒绝。
 - 错误模型：ProcessResult 与 ToolchainInfo 已增加稳定错误码并保留旧字段；进程/探测分类回归通过。
-- 注册表合同：ToolchainRegistry 新增 Status 重载，Session 与项目构建改用结构化结果；bool/string 接口保持兼容。
+- 注册表合同：ToolchainRegistry 核心直接返回 Status，删除英文文本反推；Session、项目构建和旧 bool/string 外观共享同一结构化合同。
 - 构建期监视：scoped DirectoryChangeWatcher 替代目标间重复全树扫描，忽略构建目录变化，失败时自动回退扫描。
 - watcher 加固：首次读取 armed 握手、同步 changed 屏障、零字节缓冲溢出失败和 armed 初始化回归。
 - 目录代次索引：path-index 按目录时间戳增量重扫并复用未变化成员，损坏索引自动全量回退。
