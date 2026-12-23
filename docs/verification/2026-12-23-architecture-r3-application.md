@@ -2,7 +2,7 @@
 
 - Debug CTest：9/9 通过
 - Release CTest：9/9 通过
-- Release 两次清洁构建 SHA-256：`6E2FF170AECA442CCE90B2452A7185FB95D72AE5D98E94C053A7CB030893FB0C`
+- Release 两次清洁构建 SHA-256：`49008DD64112B4B366FF81BCF442691B6F2CBDB7DFFD991471EDE6819A93ADD5`
 
 ## 新增应用层目标
 
@@ -51,8 +51,8 @@
 - 工具链路径探测和 project new/list/clean 仍直接调用领域服务；项目构建调度已有 Session 入口，但 CLI 仍组装 ProjectBuildRequest 后调用调度器。
 - 固定 worker pool 已替代每任务 worker+monitor 结构；scheduler 销毁时取消活动/等待任务并停止 worker。
 - 项目事件已包含 target、unit、cached/compiled、link、state saved 和 target completed 信息；单文件构建阶段仍较粗。
-- project.cpp 已拆为 `project_json` 121 行、`project_model` 233 行、`project_templates` 163 行、`project_state` 193 行、`project_build` 498 行；公共 project.hpp 保持兼容。
-- `project_state` 收口头文件与源文件内容签名、时间戳扫描以及构建状态 JSON 的加载和原子保存；`project_build` 保留工作区保护、构建锁、编译/链接编排和任务包装。
+- project.cpp 已拆为 `project_json` 121 行、`project_model` 233 行、`project_templates` 163 行、`project_state` 192 行、`project_workspace` 40 行、`project_build_task` 69 行、`project_build` 397 行；公共 project.hpp 保持兼容。
+- `project_state` 收口头文件与源文件内容签名、时间戳扫描以及构建状态 JSON 的加载和原子保存；`project_workspace` 负责跨进程构建锁与安全清理解析；`project_build_task` 负责异步任务协议；`project_build` 保留安全目录、编译/链接编排和事件发布。
 - 旧结果 DTO 仍以字符串错误为主，新 API 已提供稳定 ErrorCode，后续逐步迁移。
-- `project_build.cpp` 仍包含安全构建流程、工作区守卫和任务包装，下一轮可继续拆 workspace guard 与执行编排。
+- `project_build.cpp` 仍包含单目标编译、链接和状态更新编排，下一轮可继续把 GCC 编译/链接计划迁入 CompilerAdapter。
 - CLI 已拆为 dispatcher、command support、toolchain、build/run、project 五个实现文件；最大文件 `build_commands.cpp` 318 行，单一 `commands.cpp` 从 828 行降至 28 行。

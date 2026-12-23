@@ -59,9 +59,11 @@ foreach(portable_file IN ITEMS
     src/workbench/toolchain.cpp
     src/workbench/toolchain_registry.cpp
     src/workbench/project_build.cpp
+    src/workbench/project_build_task.cpp
     src/workbench/project_model.cpp
     src/workbench/project_json.cpp
     src/workbench/project_state.cpp
+    src/workbench/project_workspace.cpp
     src/workbench/workbench_session.cpp
     src/workbench/workbench_toolchains.cpp
     src/cli/build_commands.cpp

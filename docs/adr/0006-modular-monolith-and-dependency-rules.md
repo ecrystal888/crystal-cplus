@@ -53,7 +53,8 @@ crystal_workbench (INTERFACE composition facade)
 - TaskScheduler 已升级为固定 worker pool；wait_scheduled 与直接 start/wait 分离，排队任务不会抢跑创建线程。
 - ProjectBuildService 通过 TaskPhase 事件报告准备、目标、单元编译/缓存、链接、状态保存和目标完成；Scheduler 自动注入 TaskId。
 - `project.cpp` 已拆为 JSON storage、ProjectModel、ProjectTemplates 和 ProjectBuild 四个实现文件，公共 API 不变。
-- `project_state` 从项目构建实现中独立，集中管理头文件/源文件签名、时间戳扫描和构建状态持久化；`project_build` 只保留工作区保护、构建编排和任务包装。
+- `project_state` 从项目构建实现中独立，集中管理头文件/源文件签名、时间戳扫描和构建状态持久化；`project_build` 只保留项目构建编排。
+- `project_workspace` 收口跨进程构建锁与安全清理，`project_build_task` 收口异步任务协议；`project_build` 已降至 397 行，只保留目录准备、编译/链接和事件编排。
 - `RunTask` 加入统一任务协议；单程序运行和工具链注册表增删改、启停、默认选择、重探测、发现均通过 `WorkbenchSession`，展示层不再直接持有注册表或进程执行器。
 
 ## 后续阶段

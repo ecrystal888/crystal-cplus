@@ -1,16 +1,13 @@
 #include "crystal/ide/project.hpp"
 
 #include "crystal/ide/toolchain.hpp"
-#include "async_operation.hpp"
 #include "path_codec.hpp"
 #include "platform_adapter.hpp"
 #include "project_state.hpp"
+#include "project_workspace.hpp"
 
 #include <algorithm>
-#include <array>
-#include <cctype>
 #include <filesystem>
-#include <fstream>
 #include <map>
 #include <sstream>
 #include <utility>
@@ -20,30 +17,16 @@ namespace crystal::ide {
 namespace {
 using detail::FileContentSignature;
 using detail::HeaderSignature;
+using detail::ProjectBuildLock;
 using detail::TargetBuildState;
 using detail::UnitState;
+using detail::clean_project_build_tree;
 using detail::file_content_signature;
 using detail::is_ascii;
 using detail::load_target_state;
 using detail::save_target_state;
 using detail::scan_project_headers;
 using detail::source_timestamp;
-using detail::path_utf8;
-
-class ProjectBuildLock final {
-public:
-    bool acquire(const std::filesystem::path& project_root, std::string& error) {
-        const std::filesystem::path lock_path = project_root / ".crystal-build.lock";
-        std::string busy_error = "project build is already in progress";
-        return lock_.acquire(
-            lock_path,
-            error,
-            busy_error);
-    }
-
-private:
-    platform::FileLock lock_;
-};
 
 std::filesystem::path object_file_name(std::size_t index) {
     std::ostringstream output;
@@ -409,90 +392,7 @@ bool ProjectBuildService::clean(
     if (!build_lock.acquire(project.root, error)) {
         return false;
     }
-    const std::filesystem::path build_root = project.root / ".crystal-build";
-    std::error_code filesystem_error;
-    if (!std::filesystem::exists(build_root, filesystem_error)) {
-        return !filesystem_error;
-    }
-    if (!platform::validate_contained_path(project.root, build_root, error)) {
-        return false;
-    }
-    std::filesystem::path offending;
-    std::string inspect_error;
-    if (platform::tree_contains_reparse_point(build_root, offending, inspect_error)) {
-        error = "refusing to clean a build tree containing a junction or symbolic link: "
-              + path_utf8(offending);
-        return false;
-    }
-    if (!inspect_error.empty()) {
-        error = "cannot inspect project build tree: " + inspect_error;
-        return false;
-    }
-    std::filesystem::remove_all(build_root, filesystem_error);
-    if (filesystem_error) {
-        error = "cannot clean project build directory: " + filesystem_error.message();
-        return false;
-    }
-    return true;
-}
-
-struct ProjectBuildTask::Impl final {
-    explicit Impl(ProjectBuildRequest request)
-        : operation([request = std::move(request)](std::stop_token token) mutable {
-              request.stop_token = token;
-              detail::AsyncOutcome<ProjectBuildResult> outcome;
-              try {
-                  outcome.result = ProjectBuildService::build(request);
-                  outcome.succeeded = outcome.result.success;
-                  outcome.cancelled = token.stop_requested()
-                                   || (request.cancellation
-                                       && request.cancellation->load());
-              } catch (const std::exception& error) {
-                  outcome.result.error_message =
-                      std::string("project build task failed: ") + error.what();
-                  outcome.succeeded = false;
-              }
-              return outcome;
-          }) {}
-
-    detail::AsyncOperation<ProjectBuildResult> operation;
-};
-
-ProjectBuildTask::ProjectBuildTask(ProjectBuildRequest request)
-    : impl_(std::make_shared<Impl>(std::move(request))) {}
-
-ProjectBuildTask::~ProjectBuildTask() = default;
-
-bool ProjectBuildTask::start() {
-    return impl_->operation.start();
-}
-
-bool ProjectBuildTask::execute_inline() {
-    return impl_->operation.execute_inline();
-}
-
-void ProjectBuildTask::cancel() {
-    impl_->operation.cancel();
-}
-
-TaskStatus ProjectBuildTask::status() const {
-    return impl_->operation.status();
-}
-
-bool ProjectBuildTask::finished() const {
-    return impl_->operation.finished();
-}
-
-std::optional<ProjectBuildResult> ProjectBuildTask::result() const {
-    return impl_->operation.result();
-}
-
-ProjectBuildResult ProjectBuildTask::wait() {
-    return impl_->operation.wait();
-}
-
-ProjectBuildResult ProjectBuildTask::wait_scheduled() {
-    return impl_->operation.wait_scheduled();
+    return clean_project_build_tree(project.root, error);
 }
 
 }  // namespace crystal::ide

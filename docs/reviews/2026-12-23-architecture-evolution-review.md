@@ -123,3 +123,5 @@ R2 项目拆补充：project.cpp 已拆为 project_json、project_model、projec
 R3 状态拆补充：构建状态签名与持久化已从 project_build 抽至 project_state，project_build 从 676 行降至 498 行，project_state 为 193 行；增量缓存、头文件变换、超大状态恢复和构建锁回归保持通过。Debug/Release 9/9，Release 两次清洁构建 SHA-256 均为 `DDCFC41294A96B662DDBA4697672FE56FAAFDC63BCDAA1DB8DCB3AD22195BE93`。
 
 R3 运行与注册表收口补充：新增 RunTask、TaskScheduler::schedule_run 和 WorkbenchSession::run_program；工具链目录、增删改、启停、默认选择、重探测和 PATH 发现全部通过 WorkbenchSession。CLI 拆为 dispatcher/support/toolchain/build-run/project 五部分，最大文件 318 行。并发运行 Debug/Release 测试时发现句柄探针的句柄槽复用假阳性，已改为验证对象可执行事件操作。Debug/Release 9/9，Release 两次清洁构建 SHA-256 均为 `6E2FF170AECA442CCE90B2452A7185FB95D72AE5D98E94C053A7CB030893FB0C`。
+
+R2 工作区与任务拆补充：project_workspace 收口构建锁和安全清理，project_build_task 收口异步任务包装，project_build 由 498 行降至 397 行。增量缓存、头文件变更、超大状态恢复、清理与构建锁回归保持通过；Debug/Release 9/9，Release 两次清洁构建 SHA-256 均为 `49008DD64112B4B366FF81BCF442691B6F2CBDB7DFFD991471EDE6819A93ADD5`。

@@ -52,10 +52,12 @@ target_include_directories(crystal_toolchain PRIVATE
 # Project model and build orchestration. This is the highest current layer.
 add_library(crystal_project STATIC
     src/workbench/project_build.cpp
+    src/workbench/project_build_task.cpp
     src/workbench/project_json.cpp
     src/workbench/project_model.cpp
     src/workbench/project_state.cpp
     src/workbench/project_templates.cpp
+    src/workbench/project_workspace.cpp
 )
 crystal_public_library(crystal_project)
 target_link_libraries(crystal_project PUBLIC
