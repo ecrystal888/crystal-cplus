@@ -57,7 +57,7 @@ Crystal C++ IDE 是面向 Windows 个人开发者、C/C++ 学习者和算法练�
 2. CR-MAP-001 在中文目录、中文文件名、诊断、`__FILE__` 和 Debug 流中一致；G4 用 GDB 栈帧再验收一次。
 3. Crystal 独立 PRD 与追踪矩阵生效。
 4. ADR-0005 已冻结 GPL-3.0-or-later 与 Qt 6.12.1 动态/GPLv3 合规集成；首次引入 Qt 前再次核验官方最新版。
-5. GUI 只调用 `WorkbenchSession`、`TaskScheduler`、`RunTask`、`ProjectBuildTask`、富 `TaskEvent`/`TaskSnapshot` 和 application ports，不直接调用 compiler/project/Win32 实现。
+5. GUI 只依赖 `crystal_application_contracts` 中的 `ApplicationPort` 与值契约（含 `TaskEvent`/`TaskSnapshot`、诊断和任务结果），经 composition root 注入实现；不直接调用 compiler/project/toolchain/Win32、具体任务类或 `WorkbenchSession` 实现头。
 
 ## 6. 非功能目标
 

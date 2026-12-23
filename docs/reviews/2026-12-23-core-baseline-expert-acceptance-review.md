@@ -7,7 +7,7 @@
 
 ## 最终裁决
 
-**核心基线通过验收，可冻结为 G4A 之后的开发基线。仓库所有者已确认 ADR-0005：原创代码采用 GPL-3.0-or-later，Qt 6.12.1 动态或符合 GPLv3 的方式集成；许可证门禁已解除。G4B 开工前仍需完成 GUI contracts 和 GDB SourceMap 验收脚本。**
+**核心基线通过验收，可冻结为 G4A 之后的开发基线。仓库所有者已确认 ADR-0005：原创代码采用 GPL-3.0-or-later，Qt 6.12.1 动态或符合 GPLv3 的方式集成；许可证门禁已解除。G4B 开工前仍需完成 GDB 栈帧 SourceMap 验收脚本。**
 
 三位专家在初始审查中均给出“有条件通过”。验收收口提交 `87314b1` 已关闭 watcher P1 竞态与溢出、全局编译并发预算、索引写失败降级、相对受信任路径、架构守卫覆盖和治理文档冲突。
 
@@ -21,6 +21,7 @@
 | 质量 P2 | 手写注册表可含相对 trusted include | **已关闭**：加载和 add/update 均拒绝相对受信任路径 |
 | 架构 P2 | 架构守卫未覆盖全部新增 project 实现 | **已关闭**：project_build_plan/task、compile、dependencies、path_index、progress 均纳入 GCC/process 禁止检查 |
 | 架构 P2 | TaskScheduler 历史任务和事件队列无上限，长期 GUI 会话会累积内存 | **已关闭**：默认保留 256 个终态快照/进度和 4096 条未拉取事件，完成时自动裁剪，支持 `prune_finished()` 与 `dropped_events()`；`wait()` 等待完成发布屏障 |
+| 架构 P2 | GUI 缺少独立 application contracts，直接依赖 WorkbenchSession 会泄漏领域实现类型 | **已关闭**：ADR-0009 新增无链接依赖的 `crystal_application_contracts`、`ApplicationPort` 和会话适配器；独立 `contract` 探针与 `application` 回归通过，架构守卫阻止领域头进入 GUI |
 | 产品 P1 | PRD G4 合同仍指向旧任务类型 | **已关闭**：改为 WorkbenchSession/TaskScheduler/RunTask/ProjectBuildTask/TaskEvent/application ports |
 | 产品 P1 | PRD 与追踪矩阵状态口径不一致 | **已关闭**：统一定义 verified-windows/local/stage，CR-REL-001 为 verified-local |
 | 产品 P2 | README、development、R3 验证与验收报告陈旧 | **已关闭**：当前能力、watcher、path-index、并行、信任根和 Status 合同均已同步 |
@@ -28,7 +29,6 @@
 
 ## 非阻断待演进项
 
-- GUI 专用 application contracts 尚未独立，G4B 编码前应避免 Qt 直接暴露具体 project/compiler/toolchain 实现类型。
 - path-index 依赖目录时间戳，后续可用 USN/文件系统事件代次降低时间戳精度和快速重命名边界。
 - `process.cpp`、`project_build.cpp`、`toolchain_registry.cpp` 等文件仍可继续拆分。
 
@@ -43,22 +43,22 @@
 | CR-MAP-001 | verified-windows | 中文路径、诊断、`__FILE__`、Debug 路径；G4B 需 GDB 栈帧复核 |
 | CR-PROJ-001/002/003 | verified | 模型/模板、依赖捕获、路径索引、并行进度、SDK 信任、锁与 containment |
 | CR-REL-001 | verified-local | 本地两次 Release 哈希一致；无远端 Actions 首次运行 |
-| CR-ARCH-001 | verified-stage | CMake 分层与 architecture CTest；GUI contracts 待 G4A |
-| CR-IDE-001 / CR-DBG-001 | planned | 许可证门禁已解除；等待 GUI contracts 和 GDB SourceMap 验收 |
+| CR-ARCH-001 | verified-stage | CMake 分层、architecture CTest、无依赖 GUI contracts 与端口注入边界 |
+| CR-IDE-001 / CR-DBG-001 | planned | GUI contracts 已冻结；等待 GDB SourceMap 验收后进入 G4B 实现 |
 | CR-EDU-001 / CR-ECO-001 | planned | G5 |
 | CR-REL-002 | blocked | ADR-0005、LICENSE、NOTICE 已落地；无 SBOM/许可证索引、签名和远端 CI 首次运行 |
 
 ## 最终验证证据
 
-- Debug CTest：9/9
-- Release CTest：9/9
+- Debug CTest：11/11
+- Release CTest：11/11
 - Release 连续两次清洁构建 SHA-256：`EE7F7CB409AAFF50A40D26CC24B4C9E4A1662553DCB2CF04678A9D57FFEA1C5F`
 - 组件检查：GCC/GDB/Make/CMake/Ninja/Git for Windows/GitHub MCP/GitHub CLI/nlohmann-json 均为 `current`
 - 工作区：干净
 
 ## 下一步退出条件
 
-1. 在 G4B 前冻结 GUI contracts 并准备 GDB 栈帧 SourceMap 验收脚本。
+1. 在 G4B 前准备 GDB 栈帧 SourceMap 验收脚本。
 2. 首次引入 Qt 前再次核验 Qt 6.12.1 是否仍为官方最新版，并记录 Qt 官方包来源/hash/许可义务。
 3. 增加 SBOM、第三方许可证索引、安装包许可检查和远端 CI。
 4. 确认版本策略：继续 0.3.1 开发基线，或为验收提交创建新的语义化标签与发布记录。

@@ -25,4 +25,4 @@
 
 ## G4B 门禁
 
-许可证与 Qt 方案门禁已解除。G4B 桌面/GDB 开发前仍需完成 GUI 专用 application contracts、终态任务历史保留策略、GDB 栈帧 SourceMap 验收脚本，并在首次引入 Qt 前再次核验官方最新版。当前仓库仍不包含 Qt 源码、二进制或 GUI 实现。
+许可证、Qt 方案、GUI 专用 application contracts（ADR-0009）和终态任务历史保留策略均已关闭，验证见 `2026-12-23-application-contracts.md` 与 `2026-12-23-architecture-r3-application.md`。G4B 桌面/GDB 开发前仍需准备 GDB 栈帧 SourceMap 验收脚本，并在首次引入 Qt 前再次核验官方最新版。当前仓库仍不包含 Qt 源码、二进制或 GUI 实现。

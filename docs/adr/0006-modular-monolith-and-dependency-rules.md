@@ -73,13 +73,14 @@ crystal_workbench (INTERFACE composition facade)
 - `CompileAndRunResult` 增加稳定分类，`execution_failed` 表示程序已启动但非零退出；项目 JSON 原子写入使用系统随机临时后缀。
 - 项目与工具链 JSON 读取共用内部有界解析支持；工具链注册表限制 256 KiB/32 层，项目保持现有 1 MiB/64 层，避免持久化入口绕过资源限制。
 - `RunTask` 加入统一任务协议；单程序运行和工具链注册表增删改、启停、默认选择、重探测、发现均通过 `WorkbenchSession`，展示层不再直接持有注册表或进程执行器。
+- 新增无链接依赖的 `crystal_application_contracts` 与 `ApplicationPort`；`crystal_application` 以 PRIVATE 链接领域实现，GUI 经 composition root 注入端口，细则见 ADR-0009。
 
 ## 后续阶段
 
 - R1 平台收口已完成；Win32 与平台实现继续只进入 `crystal_platform`。
 - **R2 文件拆分**：workspace guard、path index、dependency、compile/progress 已拆出；后续继续降低 `process.cpp`、`project_build.cpp` 和 registry canonical Status 实现规模。
-- **R3 应用层**：固定池、Run/ProjectBuild、富进度、稳定 Error/Status 和有界任务历史/事件队列已落地；G4 前继续冻结 GUI 专用 contracts。
-- **R4 表现层**：Qt GUI 只依赖 application contracts；GDB/MI 作为独立 debug adapter 复用进程端口。许可证与 Qt 集成约束见 ADR-0005。
+- **R3 应用层**：固定池、Run/ProjectBuild、富进度、稳定 Error/Status、有界任务历史/事件队列和 GUI 专用 contracts 已落地；G4B 剩余前置为 GDB SourceMap 验收与 Qt 引入前版本复核。
+- **R4 表现层**：Qt GUI 只依赖 application contracts（ADR-0009）；GDB/MI 作为独立 debug adapter 复用进程端口。许可证与 Qt 集成约束见 ADR-0005。
 
 ## 禁止事项
 

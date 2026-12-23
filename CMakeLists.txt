@@ -12,12 +12,22 @@ find_package(Threads REQUIRED)
 option(CRYSTAL_ENABLE_WERROR "Treat project warnings as errors" ON)
 
 function(crystal_public_library target)
-    target_compile_features(${target} PUBLIC cxx_std_23)
-    target_include_directories(${target}
-        PUBLIC
-            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-            $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
-    )
+    get_target_property(crystal_target_type ${target} TYPE)
+    if(crystal_target_type STREQUAL "INTERFACE_LIBRARY")
+        target_compile_features(${target} INTERFACE cxx_std_23)
+        target_include_directories(${target}
+            INTERFACE
+                $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+                $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+        )
+    else()
+        target_compile_features(${target} PUBLIC cxx_std_23)
+        target_include_directories(${target}
+            PUBLIC
+                $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+                $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+        )
+    endif()
 endfunction()
 
 # Low-level platform adapter. No compiler/project/toolchain knowledge is allowed here.
@@ -77,14 +87,22 @@ target_include_directories(crystal_project PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/third_party/nlohmann/single_include
 )
 
+add_library(crystal_application_contracts INTERFACE)
+crystal_public_library(crystal_application_contracts)
+
 add_library(crystal_application STATIC
+    src/workbench/application_contract_mapping.cpp
+    src/workbench/session_application_port.cpp
     src/workbench/task_scheduler.cpp
     src/workbench/workbench_projects.cpp
     src/workbench/workbench_session.cpp
     src/workbench/workbench_toolchains.cpp
 )
 crystal_public_library(crystal_application)
-target_link_libraries(crystal_application PUBLIC
+target_link_libraries(crystal_application
+    PUBLIC
+    crystal_application_contracts
+    PRIVATE
     crystal_project
     crystal_toolchain
     crystal_compiler
@@ -99,8 +117,8 @@ if(WIN32)
     target_link_libraries(crystal_platform PRIVATE bcrypt)
 endif()
 
-# Composition facade used by current CLI/tests. Future GUI must depend on application
-# services rather than receiving every concrete implementation transitively by default.
+# Composition facade used by current CLI/tests. Future GUI widgets depend on
+# crystal_application_contracts; the composition root supplies the ApplicationPort.
 add_library(crystal_workbench INTERFACE)
 target_link_libraries(crystal_workbench INTERFACE
     crystal_application
@@ -182,8 +200,17 @@ if(BUILD_TESTING)
         crystal_configure_warnings(slow-process-probe)
     endif()
 
+    add_executable(application-contract-probe
+        tests/application_contract_probe.cpp
+    )
+    target_link_libraries(application-contract-probe PRIVATE
+        crystal_application_contracts
+    )
+    crystal_configure_warnings(application-contract-probe)
+
     file(TO_CMAKE_PATH "${CRYSTAL_MINGW_ROOT}" CRYSTAL_TEST_MINGW_ROOT_NORMALIZED)
     add_executable(workbench-tests
+        tests/test_application.cpp
         tests/test_cli.cpp
         tests/test_main.cpp
         tests/test_compiler.cpp
@@ -217,9 +244,10 @@ if(BUILD_TESTING)
     endif()
     crystal_configure_warnings(workbench-tests)
 
-    foreach(test_name process toolchain diagnostics compiler cli task project session)
+    foreach(test_name process toolchain diagnostics compiler cli task project session application)
         add_test(NAME ${test_name} COMMAND workbench-tests ${test_name})
     endforeach()
+    add_test(NAME contract COMMAND application-contract-probe)
     add_test(
         NAME architecture
         COMMAND ${CMAKE_COMMAND}

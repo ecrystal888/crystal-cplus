@@ -28,6 +28,7 @@ foreach(required_target IN ITEMS
     crystal_compiler
     crystal_toolchain
     crystal_project
+    crystal_application_contracts
     crystal_application
     crystal_workbench
 )
@@ -81,6 +82,71 @@ check_forbidden_include(
     "crystal/ide/toolchain.hpp;crystal/ide/project.hpp"
 )
 
+foreach(contract_header IN ITEMS
+    include/crystal/ide/application_contracts.hpp
+    include/crystal/ide/application_runtime.hpp
+)
+    check_forbidden_include(
+        "${contract_header}"
+        "crystal/ide/compiler.hpp;crystal/ide/project.hpp;crystal/ide/toolchain.hpp;crystal/ide/workbench_session.hpp;crystal/ide/task_scheduler.hpp;crystal/ide/process.hpp"
+    )
+    file(READ "${CRYSTAL_SOURCE_ROOT}/${contract_header}" contract_text)
+    string(FIND "${contract_text}" "#include <windows.h>" windows_contract_position)
+    if(NOT windows_contract_position EQUAL -1)
+        message(FATAL_ERROR "Win32 include leaked into application contract: ${contract_header}")
+    endif()
+    string(FIND "${contract_text}" "#include <Q" qt_contract_position)
+    if(NOT qt_contract_position EQUAL -1)
+        message(FATAL_ERROR "Qt include leaked into application contract: ${contract_header}")
+    endif()
+endforeach()
+
+if(cmake_text MATCHES "target_link_libraries\\(crystal_application_contracts")
+    message(FATAL_ERROR "crystal_application_contracts must remain dependency-free")
+endif()
+
+file(GLOB_RECURSE non_gui_sources
+    "${CRYSTAL_SOURCE_ROOT}/include/crystal/*.hpp"
+    "${CRYSTAL_SOURCE_ROOT}/src/workbench/*.cpp"
+    "${CRYSTAL_SOURCE_ROOT}/src/workbench/*.hpp"
+    "${CRYSTAL_SOURCE_ROOT}/src/cli/*.cpp"
+    "${CRYSTAL_SOURCE_ROOT}/src/cli/*.hpp"
+)
+foreach(non_gui_file IN LISTS non_gui_sources)
+    file(READ "${non_gui_file}" non_gui_text)
+    string(FIND "${non_gui_text}" "#include <Q" qt_angle_position)
+    string(FIND "${non_gui_text}" "#include \"Q" qt_quote_position)
+    if(NOT qt_angle_position EQUAL -1 OR NOT qt_quote_position EQUAL -1)
+        message(FATAL_ERROR "Qt include leaked into non-GUI source: ${non_gui_file}")
+    endif()
+endforeach()
+
+file(GLOB_RECURSE gui_sources
+    "${CRYSTAL_SOURCE_ROOT}/src/gui/*.cpp"
+    "${CRYSTAL_SOURCE_ROOT}/src/gui/*.hpp"
+)
+foreach(gui_file IN LISTS gui_sources)
+    file(READ "${gui_file}" gui_text)
+    foreach(forbidden_header IN ITEMS
+        compiler.hpp
+        project.hpp
+        toolchain.hpp
+        process.hpp
+        workbench_session.hpp
+        task_scheduler.hpp
+    )
+        string(FIND "${gui_text}" "#include \"crystal/ide/${forbidden_header}" dependency_position)
+        if(NOT dependency_position EQUAL -1)
+            message(FATAL_ERROR
+                "GUI source includes domain implementation header ${forbidden_header}: ${gui_file}")
+        endif()
+    endforeach()
+    string(FIND "${gui_text}" "#include <windows.h>" gui_windows_position)
+    if(NOT gui_windows_position EQUAL -1)
+        message(FATAL_ERROR "Win32 include leaked into GUI source: ${gui_file}")
+    endif()
+endforeach()
+
 foreach(project_file IN ITEMS
     src/workbench/project_build.cpp
     src/workbench/project_build_plan.cpp
@@ -116,6 +182,8 @@ foreach(cli_file IN ITEMS
 endforeach()
 
 foreach(portable_file IN ITEMS
+    src/workbench/application_contract_mapping.cpp
+    src/workbench/application_contract_mapping.hpp
     src/workbench/diagnostics.cpp
     src/workbench/compiler.cpp
     src/workbench/compiler_adapter.cpp
@@ -144,6 +212,7 @@ foreach(portable_file IN ITEMS
     src/workbench/json_support.hpp
     src/workbench/workbench_session.cpp
     src/workbench/workbench_projects.cpp
+    src/workbench/session_application_port.cpp
     src/workbench/workbench_toolchains.cpp
     src/cli/build_commands.cpp
     src/cli/command_support.cpp
@@ -197,6 +266,9 @@ if(project_links MATCHES "crystal_application")
 endif()
 if(application_links MATCHES "crystal_workbench|crystal-cpp-ide|workbench-tests")
     message(FATAL_ERROR "crystal_application depends on composition or presentation target")
+endif()
+if(NOT application_links MATCHES "crystal_application_contracts")
+    message(FATAL_ERROR "crystal_application must expose crystal_application_contracts")
 endif()
 
 message(STATUS "Architecture dependency guard passed")
