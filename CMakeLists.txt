@@ -33,6 +33,7 @@ endfunction()
 # Low-level platform adapter. No compiler/project/toolchain knowledge is allowed here.
 add_library(crystal_platform STATIC
     src/workbench/directory_watcher.cpp
+    src/workbench/interactive_process.cpp
     src/workbench/path_codec.cpp
     src/workbench/platform_win32.cpp
     src/workbench/process.cpp

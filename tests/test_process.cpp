@@ -17,6 +17,8 @@
 #endif
 
 using crystal::ide::ProcessRequest;
+using crystal::ide::InteractiveProcess;
+using crystal::ide::InteractiveProcessRequest;
 using crystal::ide::ProcessRunner;
 using crystal::ide::ProcessInputBuffer;
 using crystal::ide::ProcessResult;
@@ -106,6 +108,71 @@ RP_TEST("process") {
     RP_REQUIRE(streamed_input.started);
     RP_REQUIRE_EQ(streamed_input.exit_code, 0);
     RP_REQUIRE_EQ(streamed_input.standard_output, std::string("incremental input\n"));
+
+    InteractiveProcess interactive;
+    RP_REQUIRE(interactive.start(InteractiveProcessRequest{
+        .executable = std::filesystem::path(CRYSTAL_TEST_CMAKE),
+        .arguments = {"-E", "cat"},
+    }).has_value());
+    RP_REQUIRE(interactive.running());
+    RP_REQUIRE(interactive.write_stdin("interactive process\n").has_value());
+    RP_REQUIRE(interactive.close_stdin().has_value());
+    std::string interactive_output;
+    const auto interactive_deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!interactive.exit_code().has_value()
+           && std::chrono::steady_clock::now() < interactive_deadline) {
+        static_cast<void>(interactive.wait_for_io(std::chrono::milliseconds(50)));
+        interactive_output += interactive.read_stdout();
+        static_cast<void>(interactive.read_stderr());
+    }
+    interactive_output += interactive.read_stdout();
+    RP_REQUIRE(interactive.exit_code().has_value());
+    RP_REQUIRE_EQ(*interactive.exit_code(), 0);
+    RP_REQUIRE_EQ(interactive_output, std::string("interactive process\n"));
+    RP_REQUIRE(interactive.terminate().has_value());
+#ifdef _WIN32
+    const auto interactive_tree_stamp =
+        std::chrono::steady_clock::now().time_since_epoch().count();
+    const std::filesystem::path interactive_tree_directory =
+        std::filesystem::temp_directory_path()
+        / (L"crystal-interactive-tree-" + std::to_wstring(interactive_tree_stamp));
+    std::filesystem::create_directories(interactive_tree_directory);
+    const std::filesystem::path interactive_pid_file =
+        interactive_tree_directory / "tree-child.pid";
+    InteractiveProcess tree_interactive;
+    RP_REQUIRE(tree_interactive.start(InteractiveProcessRequest{
+        .executable = std::filesystem::path(CRYSTAL_TEST_TREE_PROBE),
+        .arguments = {"tree-parent", path_utf8(interactive_pid_file)},
+    }).has_value());
+    const auto tree_deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (tree_interactive.running()
+           && std::chrono::steady_clock::now() < tree_deadline) {
+        static_cast<void>(tree_interactive.wait_for_io(std::chrono::milliseconds(20)));
+        static_cast<void>(tree_interactive.read_stdout());
+        static_cast<void>(tree_interactive.read_stderr());
+    }
+    RP_REQUIRE(tree_interactive.terminate().has_value());
+    std::ifstream interactive_pid_input(interactive_pid_file);
+    unsigned long interactive_child_pid = 0;
+    interactive_pid_input >> interactive_child_pid;
+    RP_REQUIRE(interactive_child_pid != 0);
+    HANDLE interactive_child = OpenProcess(
+        SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
+        FALSE,
+        static_cast<DWORD>(interactive_child_pid));
+    if (interactive_child != nullptr) {
+        RP_REQUIRE_EQ(WaitForSingleObject(interactive_child, 1000U), WAIT_OBJECT_0);
+        CloseHandle(interactive_child);
+    } else {
+        RP_REQUIRE_EQ(GetLastError(), static_cast<DWORD>(ERROR_INVALID_PARAMETER));
+    }
+    std::error_code ignored_interactive_tree;
+    std::filesystem::remove_all(
+        interactive_tree_directory,
+        ignored_interactive_tree);
+#endif
 
     ProcessRequest timeout_request{
         .executable = std::filesystem::path(CRYSTAL_TEST_CMAKE),

@@ -2,7 +2,7 @@
 
 | 需求 ID | 实现 | 自动化/证据 | 状态 |
 |---|---|---|---|
-| CR-PLAT-001 | `process.cpp`、稳定 ProcessResult 分类、`directory_watcher.cpp` | `test_process` 路径/超时/取消/watcher、句柄与进程树探针 | verified |
+| CR-PLAT-001 | `process.cpp`、`interactive_process.cpp`、稳定 ProcessResult 分类、`directory_watcher.cpp` | `test_process` 路径/超时/取消/watcher、交互管道、句柄与进程树探针 | verified |
 | CR-TASK-001 | `ProcessInputBuffer`（1 MiB pending 上限）、Build/Run/CompileAndRunTask、固定池、富进度事件、有界历史/事件/待执行队列、安全 shutdown、稳定执行错误码 | `test_tasks` 取消/超时/非零退出、`test_session` 进度/裁剪/队列上限/析构/pending 取消、`test_process` 输入上限 | verified |
 | CR-TOOL-001 | `toolchain.cpp`、可选错误分类、原生 Status 注册表核心、有界存储、受信任 include 根、`WorkbenchSession` | `test_toolchain` 原生 Status/兼容外观/持久化、`test_session`、`test_cli` | verified |
 | CR-BUILD-001 | `CompilerService`、链接适配器、结构化构建错误 | `test_compiler`/`test_tasks` 失败与取消分类、`test_cli` | verified |

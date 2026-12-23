@@ -3,6 +3,7 @@
 #include "crystal/ide/error.hpp"
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
@@ -80,6 +81,39 @@ struct ProcessResult {
 class ProcessRunner final {
 public:
     [[nodiscard]] static ProcessResult run(const ProcessRequest& request);
+};
+
+struct InteractiveProcessRequest {
+    std::filesystem::path executable{};
+    std::vector<std::string> arguments{};
+    std::filesystem::path working_directory{};
+};
+
+// Long-lived process with explicit stdin/stdout/stderr pipes and process-tree
+// cleanup. Methods are safe to call from different threads; output reads only
+// return currently available bytes. Callers must terminate() or destroy the
+// object to release the cleanup job.
+class InteractiveProcess final {
+public:
+    InteractiveProcess();
+    ~InteractiveProcess();
+    InteractiveProcess(const InteractiveProcess&) = delete;
+    InteractiveProcess& operator=(const InteractiveProcess&) = delete;
+
+    [[nodiscard]] Status start(const InteractiveProcessRequest& request);
+    [[nodiscard]] bool started() const;
+    [[nodiscard]] bool running() const;
+    [[nodiscard]] Status write_stdin(std::string_view data);
+    [[nodiscard]] Status close_stdin();
+    [[nodiscard]] std::string read_stdout(std::size_t max_bytes = 64U * 1024U);
+    [[nodiscard]] std::string read_stderr(std::size_t max_bytes = 64U * 1024U);
+    [[nodiscard]] bool wait_for_io(std::chrono::milliseconds timeout);
+    [[nodiscard]] std::optional<int> exit_code() const;
+    [[nodiscard]] Status terminate();
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
 };
 
 [[nodiscard]] std::wstring quote_windows_argument(std::wstring_view argument);
