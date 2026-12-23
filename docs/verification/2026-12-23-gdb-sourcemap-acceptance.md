@@ -46,8 +46,8 @@ ctest --preset windows-x64-debug -R "^gdb_sourcemap$" --output-on-failure
 - 系统临时目录含非 ASCII 时脚本使用 8.3 ASCII 短路径；GDB 超时时终止整个进程树，避免残留被调试进程。
 - GDB 可能对自身打开中文源码文件发出非致命警告；IDE 将使用 GDB 返回的 `file:line` 身份和自身 Unicode 路径读取层，不依赖 GDB `list`。
 - `gdb_sourcemap` CTest 通过。
-- Debug CTest：12/12 通过。
-- Release CTest：12/12 通过。
+- Debug CTest：13/13 通过。
+- Release CTest：13/13 通过。
 - Release CLI SHA-256：`C00AC040574E34E216DE551C8239F39CAB0BB2302D6AE12564AC9D3A57CE9163`。
 
 ## 当前边界

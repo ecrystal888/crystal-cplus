@@ -23,8 +23,8 @@
 ## 验证证据
 
 - 环境：Windows x64，GCC 16.2.0，MinGW-w64 14.0.0 UCRT/POSIX/SEH，CMake 4.5.2，Ninja 1.13.2，GDB 18.1。
-- Debug CTest：12/12 通过。
-- Release CTest：12/12 通过。
+- Debug CTest：13/13 通过。
+- Release CTest：13/13 通过。
 - Release 连续两次清洁构建 CLI SHA-256：`C00AC040574E34E216DE551C8239F39CAB0BB2302D6AE12564AC9D3A57CE9163`。
 - 关键定向回归：`task`、`project`、`session`、`application`、`contract`、`architecture`、`gdb_sourcemap` 均通过。
 - `ApplicationPort` 实时测试确认首块输出在程序结束前已进入队列；Compiler/GDB 测试确认产物与 `info sources` 不含 Crystal 暂存前缀。
@@ -38,7 +38,7 @@ G4B 首次引入 Qt 时按 ADR-0012 使用 Qt 6.13.0 源码构建路径，并记
 ## 演进顺序
 
 1. 按 ADR-0012 获取 Qt 6.13.0 源码、校验 SHA-256 与许可材料，并只放入忽略目录，不提交二进制品。
-2. 定义独立 GDB/MI debug port（断点、栈帧、变量、继续/单步、停止、进程树清理及 sidecar staging）。
+2. 已冻结独立 GDB/MI debug port（ADR-0013）；下一步实现 adapter、sidecar staging 与进程树清理。
 3. 实现最小 Qt 工作台纵向切片：`ApplicationPort` 注入、后台管理调用工作线程、任务事件/输出轮询和错误跳转。
 4. 接入 GDB/MI adapter，并完成中文路径、变量、单步、取消与无残留进程验收。
 5. 继续治理 SBOM、第三方许可证索引、安装包合规和远端 CI。

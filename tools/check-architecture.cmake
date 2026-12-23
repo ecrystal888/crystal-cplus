@@ -28,6 +28,7 @@ foreach(required_target IN ITEMS
     crystal_compiler
     crystal_toolchain
     crystal_project
+    crystal_debug_contracts
     crystal_application_contracts
     crystal_application
     crystal_workbench
@@ -88,8 +89,10 @@ check_forbidden_include(
 )
 
 file(GLOB contract_headers RELATIVE "${CRYSTAL_SOURCE_ROOT}"
-    "${CRYSTAL_SOURCE_ROOT}/include/crystal/ide/application*.hpp"
+    "${CRYSTAL_SOURCE_ROOT}/include/crystal/ide/*_contracts.hpp"
 )
+list(APPEND contract_headers "include/crystal/ide/application_runtime.hpp")
+list(REMOVE_DUPLICATES contract_headers)
 foreach(contract_header IN LISTS contract_headers)
     check_forbidden_include(
         "${contract_header}"
@@ -102,7 +105,7 @@ foreach(contract_header IN LISTS contract_headers)
         "${contract_text}")
     foreach(internal_include IN LISTS contract_internal_includes)
         string(REGEX MATCH
-            "(application_contracts|application_runtime|diagnostic|error|task)\\.hpp[>\"]"
+            "(application_contracts|application_runtime|debug_contracts|diagnostic|error|task)\\.hpp[>\"]"
             allowed_include
             "${internal_include}")
         if(allowed_include STREQUAL "")
@@ -120,9 +123,14 @@ foreach(contract_header IN LISTS contract_headers)
     endif()
 endforeach()
 
-if(cmake_text MATCHES "target_link_libraries\\(crystal_application_contracts")
-    message(FATAL_ERROR "crystal_application_contracts must remain dependency-free")
-endif()
+foreach(dependency_free_contract IN ITEMS
+    crystal_debug_contracts
+    crystal_application_contracts
+)
+    if(cmake_text MATCHES "target_link_libraries\\(crystal_application_contracts|target_link_libraries\\(crystal_debug_contracts")
+        message(FATAL_ERROR "contract target must remain dependency-free: ${dependency_free_contract}")
+    endif()
+endforeach()
 
 file(GLOB_RECURSE non_gui_sources
     "${CRYSTAL_SOURCE_ROOT}/include/crystal/*.h"

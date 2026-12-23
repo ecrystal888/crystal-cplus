@@ -49,14 +49,14 @@
 | CR-PROJ-001/002/003 | verified | 模型/模板、依赖捕获、路径索引、并行进度、SDK 信任、锁与 containment |
 | CR-REL-001 | verified-local | 本地两次 Release 哈希一致；无远端 Actions 首次运行 |
 | CR-ARCH-001 | verified-stage | CMake 分层、architecture CTest、无依赖 GUI contracts 与端口注入边界 |
-| CR-IDE-001 / CR-DBG-001 | planned | GUI contracts、任务历史与 GDB SourceMap 验收已冻结；G4B 前置完成，实现尚未开始 |
+| CR-IDE-001 / CR-DBG-001 | planned | GUI contracts、任务历史、GDB SourceMap 验收与 DebugPort 契约（ADR-0013）已冻结；G4B 实现尚未开始 |
 | CR-EDU-001 / CR-ECO-001 | planned | G5 |
 | CR-REL-002 | blocked | ADR-0005、LICENSE、NOTICE 已落地；无 SBOM/许可证索引、签名和远端 CI 首次运行 |
 
 ## 最终验证证据
 
-- Debug CTest：12/12
-- Release CTest：12/12
+- Debug CTest：13/13
+- Release CTest：13/13
 - Release 连续两次清洁构建 SHA-256：`C00AC040574E34E216DE551C8239F39CAB0BB2302D6AE12564AC9D3A57CE9163`
 - 组件检查：GCC/GDB/Make/CMake/Ninja/Git for Windows/GitHub MCP/GitHub CLI/nlohmann-json 均为 `current`
 - 工作区：干净

@@ -169,3 +169,5 @@ GUI 应用契约推进：新增无链接依赖的 `crystal_application_contracts
 GDB SourceMap 验收推进：新增 `tools/verify-gdb-sourcemap.ps1` 并注册 `gdb_sourcemap` CTest；验证中文目录/文件名第 2 行断点、`CrystalFrame` 与 `main` 栈帧、编译目录及无 Crystal 暂存前缀。ADR-0010 固化 MinGW GDB 18.1 的 ASCII 可执行暂存、UTF-8 主机/目标字符集和 IDE 自有 Unicode 源码读取边界。Debug/Release 12/12，Release CLI 哈希保持 `EE7F7CB409AAFF50A40D26CC24B4C9E4A1662553DCB2CF04678A9D57FFEA1C5F`。
 
 G4B 就绪复审收口：修复 TaskScheduler 析构自 join、pending 取消延迟、待执行队列无上限；修复 Debug DWARF 暂存前缀泄漏；将 ApplicationPort 改为跟踪表局部锁、1 MiB 有界增量输入和 4096 事件有界实时输出，补齐项目路径保真与工具链清空语义；拆分纯 `diagnostic.hpp` 并强化架构守卫。ADR-0011 记录线程与流边界。Debug/Release 12/12，Release 两次清洁构建 SHA-256 均为 `C00AC040574E34E216DE551C8239F39CAB0BB2302D6AE12564AC9D3A57CE9163`。
+
+调试端口契约推进：新增无链接依赖的 `crystal_debug_contracts`、`DebugPort`、会话/断点/栈帧/变量/事件值类型和独立 `debug_contract` 探针；ADR-0013 冻结 GDB/MI 端口、线程边界与 ADR-0010 暂存复用。Debug/Release 13/13，Release CLI 哈希保持 `C00AC040574E34E216DE551C8239F39CAB0BB2302D6AE12564AC9D3A57CE9163`。

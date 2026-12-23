@@ -87,6 +87,9 @@ target_include_directories(crystal_project PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/third_party/nlohmann/single_include
 )
 
+add_library(crystal_debug_contracts INTERFACE)
+crystal_public_library(crystal_debug_contracts)
+
 add_library(crystal_application_contracts INTERFACE)
 crystal_public_library(crystal_application_contracts)
 
@@ -208,6 +211,14 @@ if(BUILD_TESTING)
     )
     crystal_configure_warnings(application-contract-probe)
 
+    add_executable(debug-contract-probe
+        tests/debug_contract_probe.cpp
+    )
+    target_link_libraries(debug-contract-probe PRIVATE
+        crystal_debug_contracts
+    )
+    crystal_configure_warnings(debug-contract-probe)
+
     file(TO_CMAKE_PATH "${CRYSTAL_MINGW_ROOT}" CRYSTAL_TEST_MINGW_ROOT_NORMALIZED)
     add_executable(workbench-tests
         tests/test_application.cpp
@@ -248,6 +259,7 @@ if(BUILD_TESTING)
         add_test(NAME ${test_name} COMMAND workbench-tests ${test_name})
     endforeach()
     add_test(NAME contract COMMAND application-contract-probe)
+    add_test(NAME debug_contract COMMAND debug-contract-probe)
     add_test(
         NAME architecture
         COMMAND ${CMAKE_COMMAND}
