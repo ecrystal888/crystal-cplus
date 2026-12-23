@@ -147,3 +147,5 @@ R2 适配器文件拆补充：CompilerAdapter 的目标参数与链接实现独�
 有界并行编译推进：新增 `project_compile` 与 `ProjectBuildRequest::max_parallel_compiles`/CLI `--jobs N`，默认 min(4, hardware_concurrency)、硬上限 64；共享取消链，输出回调串行化，结果按源顺序合并。并发 warning 回归与非法参数测试通过；Debug/Release 9/9，Release 两次清洁构建 SHA-256 均为 `EB50DBBA88FE5B87D442B9E8663F6BEB410478CCD8D341280576D57B6C2D89C5`。
 
 实时构建进度推进：新增 `project_progress` 和 `ProjectBuildProgress`，`TaskEvent` 暴露 completed/total/rebuilt/skipped units 与 elapsed milliseconds；并行单元完成时即时串行发布，调度器合并旧 `on_event`，不产生重复事件。Debug/Release 9/9，Release 两次清洁构建 SHA-256 均为 `8256779F783420E92077987ABAB8BD42F84719E52764BF9BCA1DE928E400D6F4`。
+
+终态进度一致性补充：TaskScheduler 保留每个项目任务最近富进度，终态 TaskEvent 与 TaskSnapshot 同步 completed/total/rebuilt/skipped/elapsed 字段。Debug/Release 9/9，Release 两次清洁构建 SHA-256 均为 `68A863F9AF2BC6F1C8A00D32209BCF8A4F16648EB7B76B6017A85907E044AF8A`。

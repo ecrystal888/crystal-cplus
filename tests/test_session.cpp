@@ -201,6 +201,9 @@ RP_TEST("session") {
     RP_REQUIRE(wait_for_terminal_event(
         session.tasks(), scheduled->id, completed, observed_events));
     RP_REQUIRE(completed.status == TaskStatus::succeeded);
+    RP_REQUIRE_EQ(completed.completed_units, std::size_t{1});
+    RP_REQUIRE_EQ(completed.total_units, std::size_t{1});
+    RP_REQUIRE_EQ(completed.rebuilt_units, std::size_t{1});
     const auto has_phase = [&observed_events](crystal::ide::TaskPhase phase) {
         return std::any_of(
             observed_events.begin(), observed_events.end(),
@@ -223,6 +226,9 @@ RP_TEST("session") {
     RP_REQUIRE(snapshots[0].kind == TaskKind::project_build);
     RP_REQUIRE(snapshots[0].status == TaskStatus::succeeded);
     RP_REQUIRE_EQ(snapshots[0].label, std::string("session project build"));
+    RP_REQUIRE_EQ(snapshots[0].completed_units, std::size_t{1});
+    RP_REQUIRE_EQ(snapshots[0].total_units, std::size_t{1});
+    RP_REQUIRE_EQ(snapshots[0].rebuilt_units, std::size_t{1});
 #ifdef _WIN32
     const std::filesystem::path actual_project_lock = created->root / ".crystal-build.lock";
     HANDLE held_project_lock = CreateFileW(

@@ -2,7 +2,7 @@
 
 - Debug CTest：9/9 通过
 - Release CTest：9/9 通过
-- Release 两次清洁构建 SHA-256：`8256779F783420E92077987ABAB8BD42F84719E52764BF9BCA1DE928E400D6F4`
+- Release 两次清洁构建 SHA-256：`68A863F9AF2BC6F1C8A00D32209BCF8A4F16648EB7B76B6017A85907E044AF8A`
 
 ## 新增应用层目标
 
@@ -15,6 +15,7 @@
 - 支持 BuildTask、CompileAndRunTask、RunTask、ProjectBuildTask 调度。
 - 提供取消、等待、任务状态快照和 `drain_events()` 可拉取事件队列。
 - `TaskEvent` 携带完成/总单元数、重建/缓存单元数和耗时；项目进度通过 `ProjectBuildProgress` 实时进入调度事件队列。
+- 每个项目任务保留最近富进度；终态 `TaskEvent` 和 `TaskSnapshot` 继续携带完成、总数、重建、缓存与耗时，GUI 轮询不依赖额外状态缓存。
 - 使用固定 worker pool，默认数量 min(4, hardware_concurrency)，可显式设置。
 - 排队任务保持 pending，不调用 AsyncOperation.start，也不创建任务线程。
 - worker 通过 execute_inline() 运行任务；调度任务等待使用 wait_scheduled()，不会抢跑自动启动。
@@ -75,6 +76,7 @@
 - project 测试覆盖 `__has_include` 后新增头文件、同名头文件遮蔽、选择性重建、传递头文件、内容相同大小/时间戳变化、缺失依赖恢复、旧状态迁移、共享依赖去重和项目外依赖拒绝。
 - project 测试以 `--jobs=2` 并行编译两个产生警告的单元，验证用户输出回调不并发重入且诊断/结果顺序稳定。
 - project/session 测试验证实时进度最终报告 `completed_units == total_units`、`rebuilt_units` 计数，以及进度与输出回调不重入。
+- session 测试验证终态事件与任务快照保留相同的最终单元进度字段。
 - compiler 测试覆盖中文与空格头文件名、depfile 续行/转义、缺失规则/源、NUL、非法 UTF-8、2 MiB 上限、token 上限以及 `-MF/-MD` 参数覆盖防护。
 - 全部旧 process/toolchain/compiler/CLI/task/project/architecture 测试保持通过。
 - CLI 的 build、compile-run 和 project build 已迁移到 WorkbenchSession/TaskScheduler；这些命令现在通过任务 ID 等待并读取结果。

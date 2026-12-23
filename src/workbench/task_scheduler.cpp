@@ -101,6 +101,7 @@ struct TaskScheduler::State {
     std::condition_variable condition;
     std::map<TaskId, std::shared_ptr<TaskEntryBase>> entries;
     std::vector<TaskEvent> events;
+    std::map<TaskId, TaskEvent> progress_events;
     std::deque<Work> queue;
     std::vector<std::jthread> workers;
     TaskId next_id{1};
@@ -111,6 +112,14 @@ namespace {
 
 void publish(const std::shared_ptr<TaskScheduler::State>& state, TaskEvent event) {
     const std::lock_guard lock(state->mutex);
+    state->events.push_back(std::move(event));
+}
+
+void publish_progress(
+    const std::shared_ptr<TaskScheduler::State>& state,
+    TaskEvent event) {
+    const std::lock_guard lock(state->mutex);
+    state->progress_events[event.task_id] = event;
     state->events.push_back(std::move(event));
 }
 
@@ -129,12 +138,25 @@ void enqueue_task(
             .message = label,
         });
         task->execute_inline();
-        publish(state, TaskEvent{
+        TaskEvent completed{
             .task_id = id,
             .phase = TaskPhase::completed,
             .status = task->status(),
             .message = label,
-        });
+        };
+        {
+            const std::lock_guard lock(state->mutex);
+            const auto progress = state->progress_events.find(id);
+            if (progress != state->progress_events.end()) {
+                completed.completed_units = progress->second.completed_units;
+                completed.total_units = progress->second.total_units;
+                completed.rebuilt_units = progress->second.rebuilt_units;
+                completed.skipped_units = progress->second.skipped_units;
+                completed.elapsed_milliseconds =
+                    progress->second.elapsed_milliseconds;
+            }
+        }
+        publish(state, std::move(completed));
     });
 }
 
@@ -198,7 +220,7 @@ TaskSubmission<ProjectBuildTask> TaskScheduler::schedule_project_build(
          original_event = std::move(original_event),
          original_progress = std::move(original_progress)](
             const ProjectBuildProgress& progress) {
-            publish(state, TaskEvent{
+            publish_progress(state, TaskEvent{
                 .task_id = id,
                 .phase = progress.phase,
                 .status = TaskStatus::running,
@@ -272,12 +294,22 @@ std::vector<TaskSnapshot> TaskScheduler::tasks() const {
     std::vector<TaskSnapshot> snapshots;
     const std::lock_guard lock(state_->mutex);
     for (const auto& [id, entry] : state_->entries) {
-        snapshots.push_back(TaskSnapshot{
+        TaskSnapshot snapshot{
             .id = id,
             .kind = entry->kind(),
             .status = entry->status(),
             .label = entry->label(),
-        });
+        };
+        const auto progress = state_->progress_events.find(id);
+        if (progress != state_->progress_events.end()) {
+            snapshot.completed_units = progress->second.completed_units;
+            snapshot.total_units = progress->second.total_units;
+            snapshot.rebuilt_units = progress->second.rebuilt_units;
+            snapshot.skipped_units = progress->second.skipped_units;
+            snapshot.elapsed_milliseconds =
+                progress->second.elapsed_milliseconds;
+        }
+        snapshots.push_back(std::move(snapshot));
     }
     return snapshots;
 }

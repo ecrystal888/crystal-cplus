@@ -36,11 +36,12 @@
 
 - Debug CTest：9/9 通过
 - Release CTest：9/9 通过
-- Release 连续两次清洁构建 SHA-256：`8256779F783420E92077987ABAB8BD42F84719E52764BF9BCA1DE928E400D6F4`
+- Release 连续两次清洁构建 SHA-256：`68A863F9AF2BC6F1C8A00D32209BCF8A4F16648EB7B76B6017A85907E044AF8A`
 - `tests/test_project.cpp`：覆盖共享依赖选择性重建、传递依赖、内容/时间戳/大小冲突、`__has_include`、遮蔽、缺失恢复、旧状态迁移、项目外依赖和状态去重结构。
 - `tests/test_compiler.cpp`：覆盖 depfile 解析成功/失败、资源上限、中文与空格路径、参数覆盖防护。
 - 并行迭代：`project_compile` 有界编译池、`--jobs N`、共享取消、回调串行化和稳定结果合并已通过并发生成警告回归。
 - 进度迭代：`project_progress` 实时统计完成/总数/重建/缓存与耗时，`TaskEvent` 富字段及旧 `on_event` 兼容已通过并行回调回归。
+- 终态进度：任务终态事件和 `TaskSnapshot` 保留最终进度，GUI 轮询和完成通知得到一致数据。
 
 ## 已接受边界
 

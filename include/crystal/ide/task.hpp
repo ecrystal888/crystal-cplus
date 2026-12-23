@@ -49,6 +49,11 @@ struct TaskSnapshot {
     TaskKind kind{TaskKind::build};
     TaskStatus status{TaskStatus::pending};
     std::string label;
+    std::size_t completed_units{0};
+    std::size_t total_units{0};
+    std::size_t rebuilt_units{0};
+    std::size_t skipped_units{0};
+    std::uint64_t elapsed_milliseconds{0};
 };
 
 }  // namespace crystal::ide
