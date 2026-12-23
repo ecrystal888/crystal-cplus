@@ -2,12 +2,12 @@
 
 - 状态：Accepted
 - 日期：2026-12-23
-- 决策依据：仓库所有者确认采用 GPL-3.0-or-later，并以 Qt 6.12.1 动态或符合 GPLv3 的方式集成
+- 决策依据：仓库所有者确认采用 GPL-3.0-or-later，并以 Qt 动态或符合 GPLv3 的方式集成。Qt 版本基线由 ADR-0012 升级为 6.13.0。
 
 ## 决策
 
 1. Crystal C++ IDE 原创代码采用 **GPL-3.0-or-later**。顶层 `LICENSE` 保存 GNU GPL v3 官方全文，`NOTICE` 明确 SPDX 标识和 Qt/第三方集成义务。
-2. GUI 基线固定为 **Qt 6.12.1** 官方开源发行包；采用前再次核验官方最新版，任何升级必须单独提交并记录许可证变化。
+2. GUI 基线固定为 **Qt 6.13.0** 官方开源发行版；任何升级必须单独提交并记录许可证变化。版本升级与工具链兼容决策见 ADR-0012。
 3. Qt 优先以动态库方式与独立 GUI 目标集成。允许的集成必须使完整发行包符合 GPLv3 及所用 Qt 模块的许可条款；未完成合规评审前不采用静态 Qt。
 4. Qt 仅进入未来 `crystal_gui` 表现层，只能依赖 application contracts；不得进入 platform、compiler、toolchain、project 或 application 核心实现。
 5. 发行 Qt 二进制时，必须随包提供 GPLv3/Qt 适用许可证文本、第三方通知、构建/安装信息、可替换 Qt 动态库的目录结构，以及 GPLv3 要求的对应源码获取方式。若使用 GPLv3-only 模块，整个组合按 GPLv3 方式提供对应源码。

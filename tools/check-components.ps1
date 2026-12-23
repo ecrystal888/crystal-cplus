@@ -45,6 +45,28 @@ $latest['github-mcp-server'] = Get-LatestGitHubTag 'github/github-mcp-server'
 $latest['github-cli'] = Get-LatestGitHubTag 'cli/cli'
 $latest['nlohmann-json'] = Get-LatestGitHubTag 'nlohmann/json'
 
+function ConvertFrom-QtRepoDirectory([string]$Name) {
+    $digits = $Name.Substring(4)
+    if ($digits.Length -eq 4) {
+        $minor = $digits.Substring(1, 2)
+        $patch = $digits.Substring(3, 1)
+    } elseif ($digits.Length -eq 3) {
+        $minor = $digits.Substring(1, 1)
+        $patch = $digits.Substring(2, 1)
+    } else {
+        return $null
+    }
+    return "6.$minor.$patch"
+}
+
+$qtPage = (Invoke-WebRequest -UseBasicParsing -Uri 'https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/').Content
+$qtVersions = [regex]::Matches($qtPage, 'href="qt6_([0-9]{3,4})/"') |
+    ForEach-Object { ConvertFrom-QtRepoDirectory ('qt6_' + $_.Groups[1].Value) } |
+    Where-Object { $_ } |
+    Sort-Object -Unique |
+    Sort-Object { [version]$_ } -Descending
+$latest['qt'] = $qtVersions | Select-Object -First 1
+
 $rows = foreach ($component in $componentData.components) {
     if (-not $latest.ContainsKey($component.name)) {
         continue

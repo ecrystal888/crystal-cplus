@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "checkedAt": "2026-12-23T12:55:33Z",
-  "checkedAgainstCommit": "cd6c375",
+  "checkedAt": "2026-12-23T22:49:15Z",
+  "checkedAgainstCommit": "dd1384e",
   "policy": "latest-official-release",
   "components": [
     {
@@ -71,6 +71,15 @@
       "officialSource": "https://github.com/nlohmann/json/releases/tag/v3.12.0",
       "packageSource": "https://github.com/nlohmann/json/releases/download/v3.12.0/include.zip",
       "sha256": "b8cb0ef2dd7f57f18933997c9934bb1fa962594f701cd5a8d3c2c80541559372"
+    },
+    {
+      "name": "qt",
+      "version": "6.13.0",
+      "officialSource": "https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/qt6_6130/qt6_6130_mingw/Updates.xml",
+      "packageSource": "https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/qt6_6130/qt6_6130_mingw/Updates.xml",
+      "sha1": "7e7920cc7bb3443e430b71dcb154a4a5d0decd56",
+      "license": "LGPL-3.0/GPL-3.0 (modules vary)",
+      "integration": "source build with GCC 16.2.0/MinGW-w64 14.0.0 UCRT; official MinGW 15.1.0 prebuilt is ABI-incompatible"
     }
   ]
 }
