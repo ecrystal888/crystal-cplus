@@ -164,6 +164,14 @@ RP_TEST("session") {
     const auto created = session.create_project(
         "console-c", "SessionProject", root / "project");
     RP_REQUIRE(created.has_value());
+    const auto duplicate_project = session.create_project(
+        "console-c", "SessionProject", root / "project");
+    RP_REQUIRE(!duplicate_project.has_value());
+    RP_REQUIRE(duplicate_project.error().code == ErrorCode::conflict);
+    const auto invalid_project = session.create_project(
+        "console-c", "invalid name", root / "invalid-project");
+    RP_REQUIRE(!invalid_project.has_value());
+    RP_REQUIRE(invalid_project.error().code == ErrorCode::invalid_argument);
     const std::filesystem::path project_file =
         created->root / "project.crystal.json";
     const auto inspected = session.inspect_project(project_file);
@@ -206,6 +214,22 @@ RP_TEST("session") {
     RP_REQUIRE(snapshots[0].kind == TaskKind::project_build);
     RP_REQUIRE(snapshots[0].status == TaskStatus::succeeded);
     RP_REQUIRE_EQ(snapshots[0].label, std::string("session project build"));
+#ifdef _WIN32
+    const std::filesystem::path actual_project_lock = created->root / ".crystal-build.lock";
+    HANDLE held_project_lock = CreateFileW(
+        actual_project_lock.c_str(),
+        GENERIC_READ | GENERIC_WRITE,
+        0,
+        nullptr,
+        OPEN_ALWAYS,
+        FILE_ATTRIBUTE_NORMAL,
+        nullptr);
+    RP_REQUIRE(held_project_lock != INVALID_HANDLE_VALUE);
+    const auto blocked_clean = session.clean_project(project_file);
+    CloseHandle(held_project_lock);
+    RP_REQUIRE(!blocked_clean.has_value());
+    RP_REQUIRE(blocked_clean.error().code == ErrorCode::conflict);
+#endif
     RP_REQUIRE(session.clean_project(project_file).has_value());
     RP_REQUIRE(!std::filesystem::exists(created->root / ".crystal-build"));
 

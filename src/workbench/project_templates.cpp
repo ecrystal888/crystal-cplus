@@ -21,16 +21,19 @@ bool valid_identifier(const std::string& value) {
 bool write_generated_file(
     const std::filesystem::path& path,
     std::string_view contents,
+    ErrorCode& error_code,
     std::string& error) {
     std::error_code filesystem_error;
     std::filesystem::create_directories(path.parent_path(), filesystem_error);
     if (filesystem_error) {
+        error_code = ErrorCode::io_error;
         error = "cannot create template directory: " + filesystem_error.message();
         return false;
     }
     std::ofstream output(path, std::ios::binary | std::ios::trunc);
     output << contents;
     if (!output) {
+        error_code = ErrorCode::io_error;
         error = "cannot write generated file";
         return false;
     }
@@ -45,6 +48,7 @@ ProjectCreationResult create_project_from_template(
     const std::filesystem::path& root_directory) {
     ProjectCreationResult result;
     if (!valid_identifier(project_name)) {
+        result.error_code = ErrorCode::invalid_argument;
         result.error_message = "project name must contain letters, digits, '.', '-' or '_'";
         return result;
     }
@@ -52,15 +56,18 @@ ProjectCreationResult create_project_from_template(
     result.project_file = std::filesystem::absolute(root_directory, filesystem_error)
                         / "project.crystal.json";
     if (filesystem_error) {
+        result.error_code = ErrorCode::io_error;
         result.error_message = "cannot resolve project directory: " + filesystem_error.message();
         return result;
     }
     if (std::filesystem::exists(result.project_file)) {
+        result.error_code = ErrorCode::conflict;
         result.error_message = "project file already exists";
         return result;
     }
     std::filesystem::create_directories(result.project_file.parent_path(), filesystem_error);
     if (filesystem_error) {
+        result.error_code = ErrorCode::io_error;
         result.error_message = "cannot create project directory: " + filesystem_error.message();
         return result;
     }
@@ -70,7 +77,8 @@ ProjectCreationResult create_project_from_template(
     project.name = project_name;
     project.root = result.project_file.parent_path().lexically_normal();
     const auto generate = [&result](const std::filesystem::path& path, std::string_view contents) {
-        return write_generated_file(path, contents, result.error_message);
+        return write_generated_file(
+            path, contents, result.error_code, result.error_message);
     };
 
     const std::filesystem::path root = project.root;
@@ -148,11 +156,13 @@ ProjectCreationResult create_project_from_template(
         });
         result.generated_files = {root / "src/plugin.cpp"};
     } else {
+        result.error_code = ErrorCode::invalid_argument;
         result.error_message = "unknown project template: " + template_name;
         return result;
     }
 
     if (!project.save_to_file(result.project_file, result.error_message)) {
+        result.error_code = ErrorCode::io_error;
         return result;
     }
     result.generated_files.push_back(result.project_file);

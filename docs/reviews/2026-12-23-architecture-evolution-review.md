@@ -131,3 +131,5 @@ R2 CompilerAdapter 补充：项目层编译参数和链接/归档已收口到 `c
 R3 项目工作流收口补充：新增 WorkbenchSession 的项目创建/读取/清理/构建与工具链探测接口，项目构建超时参数可透传；CLI 已无直接领域服务或进程执行器调用。应用层拆为 session/projects/toolchains 三个实现文件。Debug/Release 9/9，Release 两次清洁构建 SHA-256 均为 `74B1D268B53F689DE2A8983EB28BC7B2245710F5D23F471DBDFEE3FDD7CD7318`。
 
 R3 注册表并发补强：工具链写操作加入跨进程文件锁，保存临时名改用系统随机源；当前项目查询改为持锁副本。独占锁回归证明冲突稳定映射为 ErrorCode::conflict，并修复了错误构造中移动先于比较的求值顺序缺陷。Debug/Release 9/9，Release 两次清洁构建 SHA-256 均为 `0C331F7559553F8E0CBEC961F444132438552EAD469CEA3206FBDF65D070EB3B`。
+
+R3 错误模型补充：ProjectCreationResult 增加 ErrorCode，构建锁和安全清理迁到 Status；重复项目、非法参数、项目锁冲突与 IO/路径越界现在具有稳定分类。Debug/Release 9/9，Release 两次清洁构建 SHA-256 均为 `1D33089942B9E2F854C4B0BDEEDFF36F42DB68C96589891627F1B55EF82CA18F`。

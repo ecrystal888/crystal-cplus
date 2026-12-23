@@ -82,7 +82,9 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
         return result;
     }
     ProjectBuildLock build_lock;
-    if (!build_lock.acquire(project.root, result.error_message)) {
+    const Status lock_status = build_lock.acquire(project.root);
+    if (!lock_status) {
+        result.error_message = lock_status.error().message;
         return result;
     }
     if (request.on_event) {
@@ -366,18 +368,30 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
     return result;
 }
 
+Status ProjectBuildService::clean_status(
+    const std::filesystem::path& project_file) {
+    ProjectFile project;
+    std::string error;
+    if (!project.load_from_file(project_file, error)) {
+        return std::unexpected(Error{ErrorCode::project_invalid, std::move(error)});
+    }
+    ProjectBuildLock build_lock;
+    const Status lock_status = build_lock.acquire(project.root);
+    if (!lock_status) {
+        return std::unexpected(lock_status.error());
+    }
+    return clean_project_build_tree(project.root);
+}
+
 bool ProjectBuildService::clean(
     const std::filesystem::path& project_file,
     std::string& error) {
-    ProjectFile project;
-    if (!project.load_from_file(project_file, error)) {
-        return false;
+    const Status cleaned = clean_status(project_file);
+    if (cleaned) {
+        return true;
     }
-    ProjectBuildLock build_lock;
-    if (!build_lock.acquire(project.root, error)) {
-        return false;
-    }
-    return clean_project_build_tree(project.root, error);
+    error = cleaned.error().message;
+    return false;
 }
 
 }  // namespace crystal::ide

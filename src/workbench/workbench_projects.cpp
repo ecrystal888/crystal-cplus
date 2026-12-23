@@ -15,7 +15,7 @@ Result<ProjectFile> WorkbenchSession::create_project(
         root);
     if (!created.success) {
         return std::unexpected(Error{
-            ErrorCode::project_invalid,
+            created.error_code,
             created.error_message,
         });
     }
@@ -57,14 +57,7 @@ Result<ProjectFile> WorkbenchSession::open_project(std::filesystem::path project
 }
 
 Status WorkbenchSession::clean_project(std::filesystem::path project_file) {
-    std::string error;
-    if (!ProjectBuildService::clean(project_file, error)) {
-        return std::unexpected(Error{
-            ErrorCode::project_invalid,
-            std::move(error),
-        });
-    }
-    return {};
+    return ProjectBuildService::clean_status(project_file);
 }
 
 TaskSubmission<ProjectBuildTask> WorkbenchSession::build_project(

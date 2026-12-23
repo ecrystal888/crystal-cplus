@@ -1,6 +1,7 @@
 #pragma once
 
 #include "crystal/ide/compiler.hpp"
+#include "crystal/ide/error.hpp"
 
 #include <filesystem>
 #include <functional>
@@ -51,6 +52,7 @@ struct ProjectCreationResult {
     std::filesystem::path project_file;
     std::vector<std::filesystem::path> generated_files;
     bool success{false};
+    ErrorCode error_code{ErrorCode::project_invalid};
     std::string error_message;
 };
 
@@ -93,6 +95,8 @@ struct ProjectBuildResult {
 class ProjectBuildService final {
 public:
     [[nodiscard]] static ProjectBuildResult build(const ProjectBuildRequest& request);
+    [[nodiscard]] static Status clean_status(
+        const std::filesystem::path& project_file);
     [[nodiscard]] static bool clean(
         const std::filesystem::path& project_file,
         std::string& error);

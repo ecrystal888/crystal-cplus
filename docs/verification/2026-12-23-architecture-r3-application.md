@@ -2,7 +2,7 @@
 
 - Debug CTest：9/9 通过
 - Release CTest：9/9 通过
-- Release 两次清洁构建 SHA-256：`0C331F7559553F8E0CBEC961F444132438552EAD469CEA3206FBDF65D070EB3B`
+- Release 两次清洁构建 SHA-256：`1D33089942B9E2F854C4B0BDEEDFF36F42DB68C96589891627F1B55EF82CA18F`
 
 ## 新增应用层目标
 
@@ -35,6 +35,7 @@
 
 - 新增稳定 ErrorCode：参数、未找到、冲突、路径逃逸、IO、启动失败、超时、取消、构建、项目、工具链和内部错误。
 - 新应用 API 使用 `Result<T>`/`Status`（`std::expected`）；旧 bool/error_message API 保持兼容。
+- `ProjectCreationResult` 增加稳定 `ErrorCode`；项目创建、清理和构建锁内部统一返回 `Status`，区分参数错误、冲突、路径越界与 IO。
 - `TaskStatus`、`TaskPhase`、`TaskKind`、`TaskEvent`、`TaskSnapshot` 为 GUI/CLI 共享合同。
 
 ## CompilerAdapter 边界
@@ -47,6 +48,7 @@
 
 - session 测试覆盖错误 expected、工具链重载与完整注册表变更、无法删除 bundled 工具链、项目创建/读取/打开/清理、无项目错误、当前项目后台构建、任务 ID、状态快照和完成事件。
 - session 测试通过独占锁持有者验证注册表写冲突返回 `ErrorCode::conflict`，并在持锁释放后继续正常持久化。
+- session 测试覆盖重复项目 `conflict`、非法项目名 `invalid_argument`、项目清理锁冲突和清理成功后的目录删除。
 - task 测试覆盖 RunTask 成功输出、TaskScheduler 调度、任务类型快照以及运行中取消。
 - compiler 测试覆盖目标编译参数计划，以及 executable、GUI、static library、shared library 四类产物的适配器链接。
 - 全部旧 process/toolchain/compiler/CLI/task/project/architecture 测试保持通过。
@@ -60,7 +62,7 @@
 
 ## 当前边界
 
-- `create_project` 与 `clean_project` 的旧领域 bool/error_message 结果目前统一映射为 `project_invalid`，细分 IO、锁冲突和路径逃逸需要后续把旧服务迁到 `std::expected<T, Error>`。
+- `ProjectBuildResult` 与 `TargetBuildResult` 仍以 bool/error_message 为主并保留原始工具输出；后续继续增加稳定错误分类而不破坏现有字段。
 - 固定 worker pool 已替代每任务 worker+monitor 结构；scheduler 销毁时取消活动/等待任务并停止 worker。
 - 项目事件已包含 target、unit、cached/compiled、link、state saved 和 target completed 信息；单文件构建阶段仍较粗。
 - project.cpp 已拆为 `project_json` 121 行、`project_model` 233 行、`project_templates` 163 行、`project_state` 192 行、`project_workspace` 40 行、`project_build_task` 69 行、`project_build` 397 行；公共 project.hpp 保持兼容。
