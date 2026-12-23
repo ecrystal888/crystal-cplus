@@ -71,12 +71,12 @@
 
 ## 当前边界
 
-- `CompileAndRunResult`、`ProcessResult`、`ToolchainInfo` 与部分工具链注册表文本错误仍以旧 DTO 为主；新字段已保留原始工具输出，后续继续补稳定分类。
+- `CompileAndRunResult` 已提供稳定 ErrorCode；`ProcessResult` 仍以 `termination_reason` 和原始输出为主，`ToolchainInfo` 保留缺失工具/探测错误列表，旧文本 API 继续兼容。
 - 固定 worker pool 已替代每任务 worker+monitor 结构；scheduler 销毁时取消活动/等待任务并停止 worker。
 - 项目事件已包含 target、unit、cached/compiled、link、state saved 和 target completed 信息；单文件构建阶段仍较粗。
-- project.cpp 已拆为 `project_json` 121 行、`project_model` 233 行、`project_templates` 163 行、`project_state` 192 行、`project_workspace` 40 行、`project_build_task` 69 行、`project_build` 397 行；公共 project.hpp 保持兼容。
+- project.cpp 已拆为 `project_json` 64 行、`project_model` 233 行、`project_templates` 173 行、`project_state` 192 行、`project_workspace` 51 行、`project_build_task` 69 行、`project_build` 446 行；公共 project.hpp 保持兼容。
 - `project_state` 收口头文件与源文件内容签名、时间戳扫描以及构建状态 JSON 的加载和原子保存；`project_workspace` 负责跨进程构建锁与安全清理解析；`project_build_task` 负责异步任务协议；`project_build` 保留安全目录、编译/链接编排和事件发布。
 - 旧结果 DTO 仍以字符串错误为主，新 API 已提供稳定 ErrorCode，后续逐步迁移。
-- `project_build.cpp` 已不再包含 GCC 工具/选项或直接进程调用，只保留目标循环、增量判定、状态更新和事件编排；当前 383 行。
+- `project_build.cpp` 已不再包含 GCC 工具/选项或直接进程调用，只保留目标循环、增量判定、状态更新、错误传播和事件编排；当前 446 行，后续可再提取目标结果汇总辅助。
 - CLI 已拆为 dispatcher、command support、toolchain、build/run、project 五个实现文件；最大文件 `build_commands.cpp` 318 行，单一 `commands.cpp` 从 828 行降至 28 行。
-- `crystal_application` 按用例拆为 `workbench_session.cpp` 55 行、`workbench_projects.cpp` 106 行和 `workbench_toolchains.cpp` 315 行。
+- `crystal_application` 按用例拆为 `workbench_session.cpp` 56 行、`workbench_projects.cpp` 100 行和 `workbench_toolchains.cpp` 376 行。
