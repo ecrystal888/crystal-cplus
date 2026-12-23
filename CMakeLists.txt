@@ -254,4 +254,18 @@ if(BUILD_TESTING)
             -DCRYSTAL_SOURCE_ROOT=${CMAKE_SOURCE_DIR}
             -P ${CMAKE_SOURCE_DIR}/tools/check-architecture.cmake
     )
+    if(WIN32)
+        find_program(CRYSTAL_POWERSHELL_EXECUTABLE NAMES powershell pwsh)
+        if(CRYSTAL_POWERSHELL_EXECUTABLE)
+            add_test(
+                NAME gdb_sourcemap
+                COMMAND ${CRYSTAL_POWERSHELL_EXECUTABLE}
+                    -NoProfile
+                    -ExecutionPolicy Bypass
+                    -File ${CMAKE_SOURCE_DIR}/tools/verify-gdb-sourcemap.ps1
+                    -CliPath $<TARGET_FILE:crystal-cpp-ide>
+                    -CompilerPath ${CMAKE_CXX_COMPILER}
+            )
+        endif()
+    endif()
 endif()

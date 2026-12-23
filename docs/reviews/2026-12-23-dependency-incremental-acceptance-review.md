@@ -62,4 +62,4 @@
 2. 建立跨项目任务共享编译并发额度，并优化基于耗时的调度策略。
 3. 为核心构建增加 SDK/目录版本签名和更细粒度的失效范围。
 4. **已完成**：GUI 专用 application contracts（ADR-0009）与终态任务历史/事件队列保留策略已冻结并通过回归。
-5. 核心构建验收、ADR-0005、GUI contracts 与任务历史均已收口；G4B 剩余前置为 GDB 栈帧 SourceMap 验收和 Qt 引入前版本复核。
+5. 核心构建验收、ADR-0005、GUI contracts、任务历史和 GDB 栈帧 SourceMap 均已收口；G4B 首次引入 Qt 前仅需版本/包来源复核。

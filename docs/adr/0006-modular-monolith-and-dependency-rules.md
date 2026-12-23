@@ -79,7 +79,7 @@ crystal_workbench (INTERFACE composition facade)
 
 - R1 平台收口已完成；Win32 与平台实现继续只进入 `crystal_platform`。
 - **R2 文件拆分**：workspace guard、path index、dependency、compile/progress 已拆出；后续继续降低 `process.cpp`、`project_build.cpp` 和 registry canonical Status 实现规模。
-- **R3 应用层**：固定池、Run/ProjectBuild、富进度、稳定 Error/Status、有界任务历史/事件队列和 GUI 专用 contracts 已落地；G4B 剩余前置为 GDB SourceMap 验收与 Qt 引入前版本复核。
+- **R3 应用层**：固定池、Run/ProjectBuild、富进度、稳定 Error/Status、有界任务历史/事件队列和 GUI 专用 contracts 已落地；GDB SourceMap 验收已完成，G4B 首次引入 Qt 前剩余版本/包来源复核。
 - **R4 表现层**：Qt GUI 只依赖 application contracts（ADR-0009）；GDB/MI 作为独立 debug adapter 复用进程端口。许可证与 Qt 集成约束见 ADR-0005。
 
 ## 禁止事项

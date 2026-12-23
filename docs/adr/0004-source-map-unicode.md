@@ -19,5 +19,5 @@
 
 ## 边界
 
-- 当前只接管 GCC `#line` 与调试物理路径；GDB 栈帧仍必须在 G4B 端到端测试。
+- 当前只接管 GCC `#line` 与调试物理路径；GDB 18.1 的断点、栈帧和中文路径约束已验证，见 ADR-0010 与 `docs/verification/2026-12-23-gdb-sourcemap-acceptance.md`；GDB/MI 会话端到端仍属 G4B。
 - 自研编译器未来在 SourceManager 中直接保存 UTF-8 逻辑路径，不依赖外部编译器暂存适配。

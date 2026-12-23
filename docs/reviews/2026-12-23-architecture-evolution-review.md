@@ -165,3 +165,5 @@ R2 适配器文件拆补充：CompilerAdapter 的目标参数与链接实现独�
 R3 有界任务历史推进：TaskScheduler 增加可配置终态历史上限（默认 256，最小 1）和未拉取事件队列上限（默认 4096，最小 1），完成时自动裁剪最旧终态任务及进度，支持显式 `prune_finished()` 与 `dropped_events()` 累计计数；事件缓冲改为 deque，满队列丢弃最旧事件为摊还 O(1)；`wait()` 增加完成事件发布和自动裁剪屏障。Debug/Release 9/9，Release 两次清洁构建 SHA-256 均为 `EE7F7CB409AAFF50A40D26CC24B4C9E4A1662553DCB2CF04678A9D57FFEA1C5F`。
 
 GUI 应用契约推进：新增无链接依赖的 `crystal_application_contracts`、GUI 专用值 DTO、`ApplicationPort` 与运行时工厂；`crystal_application` 以 PRIVATE 链接领域实现，`SessionApplicationPort` 映射结果并随 TaskScheduler 裁剪同步清理跟踪任务。架构守卫新增契约隔离、非 GUI 禁止 Qt 和未来 `src/gui` 领域头/Win32 禁入检查。Debug/Release 11/11，Release 两次清洁构建 SHA-256 均为 `EE7F7CB409AAFF50A40D26CC24B4C9E4A1662553DCB2CF04678A9D57FFEA1C5F`；CLI 未引用新增端口符号，静态链接产物保持不变。
+
+GDB SourceMap 验收推进：新增 `tools/verify-gdb-sourcemap.ps1` 并注册 `gdb_sourcemap` CTest；验证中文目录/文件名第 2 行断点、`CrystalFrame` 与 `main` 栈帧、编译目录及无 Crystal 暂存前缀。ADR-0010 固化 MinGW GDB 18.1 的 ASCII 可执行暂存、UTF-8 主机/目标字符集和 IDE 自有 Unicode 源码读取边界。Debug/Release 12/12，Release CLI 哈希保持 `EE7F7CB409AAFF50A40D26CC24B4C9E4A1662553DCB2CF04678A9D57FFEA1C5F`。

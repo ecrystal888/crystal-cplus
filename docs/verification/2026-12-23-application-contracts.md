@@ -35,4 +35,4 @@
 
 - 尚未下载或集成 Qt；仓库仍不包含 GUI 实现。
 - `ApplicationPort` v1 在任务终态提供完整输出和诊断，尚未提供逐块实时输出事件。
-- GDB 栈帧 SourceMap 验收脚本仍是 G4B 前置；GDB/MI 调试端口属于 G4B 实现工作。
+- GDB 栈帧 SourceMap 验收已完成，见 `2026-12-23-gdb-sourcemap-acceptance.md`；GDB/MI 调试端口属于 G4B 实现工作。

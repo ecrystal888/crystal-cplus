@@ -17,9 +17,10 @@ Crystal C++ IDE 是依据现有审查报告、PRD 和开发规则建立的 Windo
 - 多单元 C/C++ 控制台、GUI、静态库和共享库构建；CompilerAdapter `-MMD` 依赖捕获、目录索引/构建期 watcher、有界并行编译、实时进度、受信任 SDK include 根和受控 clean；
 - `WorkbenchSession`/`TaskScheduler`/`RunTask`/`ProjectBuildTask` 统一应用入口，稳定 ErrorCode/Status 合同、固定 worker pool 与有界任务历史/事件队列；
 - 独立 `crystal_application_contracts` 与 `ApplicationPort`，GUI 经 composition root 注入会话适配器，不暴露 compiler/project/toolchain/Win32 类型；
+- GDB 18.1 Unicode 路径验收脚本，验证中文目录/文件名断点、栈帧和编译目录，并固化 ASCII 暂存与 UTF-8 字符集约束；
 - 规范化 Windows 路径、SourceMap、显式句柄白名单、Job Object 进程树清理和确定性/可复现 Release。
 
-当前已完成 G4A 前置和 GUI application contracts，仍不包含 GUI、GDB/MI 会话和自研 C++ 编译器前端。
+当前已完成 G4A/G4B 前置，仍不包含 GUI、GDB/MI 会话和自研 C++ 编译器前端。
 
 ## 许可证
 
@@ -42,6 +43,7 @@ Crystal C++ IDE 原创代码采用 **GPL-3.0-or-later**，官方 GPL v3 全文�
 - [ADR-0007 依赖感知增量构建](docs/adr/0007-dependency-aware-incremental-build.md)
 - [ADR-0008 受信任外部 Include 根](docs/adr/0008-trusted-external-include-roots.md)
 - [ADR-0009 GUI 专用应用契约与端口注入](docs/adr/0009-gui-application-contracts.md)
+- [ADR-0010 Windows GDB Unicode 路径暂存与字符集](docs/adr/0010-gdb-unicode-path-staging.md)
 - [核心依赖增量验收报告](docs/reviews/2026-12-23-dependency-incremental-acceptance-review.md)
 - [架构专家评审与演进记录](docs/reviews/2026-12-23-architecture-evolution-review.md)
 - [G4A 前置验证记录](docs/verification/2026-12-23-crystal-g4a-prerequisites.md)
@@ -49,5 +51,6 @@ Crystal C++ IDE 原创代码采用 **GPL-3.0-or-later**，官方 GPL v3 全文�
 - [R2/R3 架构演进验证](docs/verification/2026-12-23-architecture-r2-r3.md)
 - [R3 应用层验证](docs/verification/2026-12-23-architecture-r3-application.md)
 - [GUI 应用契约验证](docs/verification/2026-12-23-application-contracts.md)
+- [GDB 栈帧 SourceMap 验收](docs/verification/2026-12-23-gdb-sourcemap-acceptance.md)
 - [原始行为审查与系统架构](review-output/01-审查报告与系统架构.md)
 - [产品需求文档](review-output/02-产品需求文档PRD.md)

@@ -92,6 +92,17 @@ $config = '.crystal\toolchains.json'
 
 注册表区分 `bundled`、`user`、`discovered` 来源；发现项不能覆盖内置项，内置项只能停用不能删除。
 
+## GDB SourceMap 验收
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass `
+  -File .\tools\verify-gdb-sourcemap.ps1 `
+  -CliPath .\build\windows-x64-debug\crystal-cpp-ide.exe `
+  -CompilerPath O:\environment\mingw64\bin\g++.exe
+```
+
+脚本验证中文目录和中文源文件名下的 `break`、`bt`、源文件身份与编译目录，并按 ADR-0010 使用 ASCII 可执行暂存路径和 UTF-8 GDB 字符集。它也被注册为 CTest `gdb_sourcemap`。
+
 ## 项目构建
 
 ```powershell
