@@ -1,6 +1,6 @@
 #pragma once
 
-#include "crystal/ide/diagnostics.hpp"
+#include "crystal/ide/diagnostic.hpp"
 #include "crystal/ide/error.hpp"
 #include "crystal/ide/task.hpp"
 
@@ -94,9 +94,9 @@ struct ApplicationToolchainUpdate {
     std::string id;
     std::optional<std::string> name;
     std::optional<std::filesystem::path> root;
-    std::vector<std::string> debug_arguments;
-    std::vector<std::string> release_arguments;
-    std::vector<std::filesystem::path> trusted_include_directories;
+    std::optional<std::vector<std::string>> debug_arguments;
+    std::optional<std::vector<std::string>> release_arguments;
+    std::optional<std::vector<std::filesystem::path>> trusted_include_directories;
 };
 
 struct ApplicationProjectTarget {
@@ -190,10 +190,22 @@ struct ApplicationTaskOutcome {
     std::vector<ApplicationTargetOutcome> targets;
 };
 
-// GUI-facing application boundary injected by the composition root.
-// Calls are serialized by the caller on the UI/control thread; task progress is
-// observed non-blockingly through task_snapshots(), drain_task_events(), and
-// task_outcome().
+enum class ApplicationOutputStream {
+    standard_output,
+    standard_error,
+};
+
+struct ApplicationOutputEvent {
+    TaskId task_id{0};
+    ApplicationOutputStream stream{ApplicationOutputStream::standard_output};
+    std::string text;
+};
+
+// GUI-facing application boundary injected by the composition root. Task
+// monitoring/polling methods are non-blocking and UI-thread friendly.
+// Toolchain inspection/discovery/reprobe and project cleaning may perform
+// process or disk work and must run on a GUI worker thread; implementations
+// must not hold a lock that blocks task polling during such work.
 class ApplicationPort {
 public:
     virtual ~ApplicationPort() = default;
@@ -238,6 +250,12 @@ public:
     [[nodiscard]] virtual std::uint64_t dropped_task_events() const = 0;
     [[nodiscard]] virtual std::optional<ApplicationTaskOutcome> task_outcome(
         TaskId id) = 0;
+    // Worker-thread output is copied into a bounded queue and drained on the UI thread.
+    [[nodiscard]] virtual std::vector<ApplicationOutputEvent> drain_task_output() = 0;
+    [[nodiscard]] virtual std::uint64_t dropped_task_output_events() const = 0;
+    // Incremental input is available only when the command standard_input was empty.
+    [[nodiscard]] virtual bool send_task_input(TaskId id, std::string bytes) = 0;
+    [[nodiscard]] virtual bool close_task_input(TaskId id) = 0;
     [[nodiscard]] virtual std::size_t prune_tasks(std::size_t keep_recent) = 0;
 };
 

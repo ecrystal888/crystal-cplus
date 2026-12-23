@@ -78,7 +78,9 @@ Result<TaskSubmission<ProjectBuildTask>> WorkbenchSession::build_current_project
     std::string toolchain_id,
     BuildConfiguration configuration,
     std::string label,
-    std::size_t max_parallel_compiles) {
+    std::size_t max_parallel_compiles,
+    ProcessOutputCallback on_standard_output,
+    ProcessOutputCallback on_standard_error) {
     std::optional<std::filesystem::path> project_file;
     {
         const std::lock_guard lock(mutex_);
@@ -96,6 +98,8 @@ Result<TaskSubmission<ProjectBuildTask>> WorkbenchSession::build_current_project
     request.toolchain_id = std::move(toolchain_id);
     request.configuration = configuration;
     request.max_parallel_compiles = max_parallel_compiles;
+    request.on_standard_output = std::move(on_standard_output);
+    request.on_standard_error = std::move(on_standard_error);
     return build_project(std::move(request), std::move(label));
 }
 

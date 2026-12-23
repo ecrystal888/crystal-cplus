@@ -18,6 +18,7 @@ Crystal C++ IDE 是依据现有审查报告、PRD 和开发规则建立的 Windo
 - `WorkbenchSession`/`TaskScheduler`/`RunTask`/`ProjectBuildTask` 统一应用入口，稳定 ErrorCode/Status 合同、固定 worker pool 与有界任务历史/事件队列；
 - 独立 `crystal_application_contracts` 与 `ApplicationPort`，GUI 经 composition root 注入会话适配器，不暴露 compiler/project/toolchain/Win32 类型；
 - GDB 18.1 Unicode 路径验收脚本，验证中文目录/文件名断点、栈帧和编译目录，并固化 ASCII 暂存与 UTF-8 字符集约束；
+- GUI 应用端口具备有界实时输出/输入、任务过载拒绝、独立管理线程边界和真实项目路径语义；
 - 规范化 Windows 路径、SourceMap、显式句柄白名单、Job Object 进程树清理和确定性/可复现 Release。
 
 当前已完成 G4A/G4B 前置，仍不包含 GUI、GDB/MI 会话和自研 C++ 编译器前端。
@@ -52,5 +53,6 @@ Crystal C++ IDE 原创代码采用 **GPL-3.0-or-later**，官方 GPL v3 全文�
 - [R3 应用层验证](docs/verification/2026-12-23-architecture-r3-application.md)
 - [GUI 应用契约验证](docs/verification/2026-12-23-application-contracts.md)
 - [GDB 栈帧 SourceMap 验收](docs/verification/2026-12-23-gdb-sourcemap-acceptance.md)
+- [G4B 就绪度专家复审报告](docs/reviews/2026-12-23-g4b-readiness-expert-review.md)
 - [原始行为审查与系统架构](review-output/01-审查报告与系统架构.md)
 - [产品需求文档](review-output/02-产品需求文档PRD.md)

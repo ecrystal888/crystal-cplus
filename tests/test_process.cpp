@@ -83,6 +83,11 @@ RP_TEST("process") {
     RP_REQUIRE_EQ(input.exit_code, 0);
     RP_REQUIRE_EQ(input.standard_output, std::string("input through stdin\n"));
 
+    auto bounded_input = std::make_shared<ProcessInputBuffer>();
+    RP_REQUIRE(bounded_input->write(
+        std::string(ProcessInputBuffer::max_pending_bytes, 'x')));
+    RP_REQUIRE(!bounded_input->write("overflow"));
+
     auto input_stream = std::make_shared<ProcessInputBuffer>();
     ProcessResult streamed_input;
     std::jthread input_worker([&streamed_input, input_stream]() {

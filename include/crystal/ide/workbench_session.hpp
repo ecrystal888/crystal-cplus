@@ -37,6 +37,9 @@ struct ToolchainUpdate {
     std::vector<std::string> debug_arguments;
     std::vector<std::string> release_arguments;
     std::vector<std::filesystem::path> trusted_include_directories;
+    bool replace_debug_arguments{false};
+    bool replace_release_arguments{false};
+    bool replace_trusted_include_directories{false};
 };
 
 class WorkbenchSession final {
@@ -84,7 +87,9 @@ public:
         std::string toolchain_id = {},
         BuildConfiguration configuration = BuildConfiguration::release,
         std::string label = "project build",
-        std::size_t max_parallel_compiles = 0);
+        std::size_t max_parallel_compiles = 0,
+        ProcessOutputCallback on_standard_output = {},
+        ProcessOutputCallback on_standard_error = {});
 
     [[nodiscard]] TaskScheduler& tasks() noexcept;
     [[nodiscard]] const TaskScheduler& tasks() const noexcept;

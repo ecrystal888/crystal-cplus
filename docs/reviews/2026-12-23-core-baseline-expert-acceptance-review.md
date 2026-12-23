@@ -23,6 +23,10 @@
 | 架构 P2 | TaskScheduler 历史任务和事件队列无上限，长期 GUI 会话会累积内存 | **已关闭**：默认保留 256 个终态快照/进度和 4096 条未拉取事件，完成时自动裁剪，支持 `prune_finished()` 与 `dropped_events()`；`wait()` 等待完成发布屏障 |
 | 架构 P2 | GUI 缺少独立 application contracts，直接依赖 WorkbenchSession 会泄漏领域实现类型 | **已关闭**：ADR-0009 新增无链接依赖的 `crystal_application_contracts`、`ApplicationPort` 和会话适配器；独立 `contract` 探针与 `application` 回归通过，架构守卫阻止领域头进入 GUI |
 | 架构 P1 | Unicode 源身份尚未由 GDB 断点/栈帧独立验收 | **已关闭**：新增 `gdb_sourcemap` CTest 与 ADR-0010；GDB 18.1 中文断点、栈帧、编译目录通过，ASCII 暂存与 UTF-8 字符集约束已固化 |
+| 架构/质量 P1 | TaskScheduler 活动任务析构自 join/未取消，pending 取消延迟且可能错误发布 running | **已关闭**：所有者线程同步 shutdown、取消并 join、弱引用回调破环、pending 取消立即完成、完成事件发布后才可裁剪；析构/pending/队列上限回归通过 |
+| 质量 P1 | Debug EXE 与 GDB `info sources` 仍泄漏 `crystal-cpp-ide-*` 暂存前缀，原验收为假阳性 | **已关闭**：绝对 ASCII 暂存源/目录映射，测试读取有效性校验，EXE 字节扫描和 `info sources` 双重检查通过 |
+| 架构/产品 P2 | ApplicationPort 全局锁阻塞进度轮询，缺少实时输出/增量输入，路径与清空语义不完整 | **已关闭**：ADR-0011 拆分轮询/管理线程边界，新增 4096 输出事件队列、1 MiB 输入上限、真实项目路径和 optional 清空语义 |
+| 架构/质量 P2 | 契约头间接暴露 GCC 解析、架构守卫可绕过、待执行队列无上限 | **已关闭**：拆分 `diagnostic.hpp`；正则守卫覆盖全部 include/扩展名；pending 队列默认上限 1024 并可拒绝过载任务 |
 | 产品 P1 | PRD G4 合同仍指向旧任务类型 | **已关闭**：改为 WorkbenchSession/TaskScheduler/RunTask/ProjectBuildTask/TaskEvent/application ports |
 | 产品 P1 | PRD 与追踪矩阵状态口径不一致 | **已关闭**：统一定义 verified-windows/local/stage，CR-REL-001 为 verified-local |
 | 产品 P2 | README、development、R3 验证与验收报告陈旧 | **已关闭**：当前能力、watcher、path-index、并行、信任根和 Status 合同均已同步 |
@@ -53,7 +57,7 @@
 
 - Debug CTest：12/12
 - Release CTest：12/12
-- Release 连续两次清洁构建 SHA-256：`EE7F7CB409AAFF50A40D26CC24B4C9E4A1662553DCB2CF04678A9D57FFEA1C5F`
+- Release 连续两次清洁构建 SHA-256：`C00AC040574E34E216DE551C8239F39CAB0BB2302D6AE12564AC9D3A57CE9163`
 - 组件检查：GCC/GDB/Make/CMake/Ninja/Git for Windows/GitHub MCP/GitHub CLI/nlohmann-json 均为 `current`
 - 工作区：干净
 

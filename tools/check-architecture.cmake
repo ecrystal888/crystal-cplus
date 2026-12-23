@@ -44,8 +44,13 @@ endif()
 function(check_forbidden_include file patterns)
     file(READ "${CRYSTAL_SOURCE_ROOT}/${file}" source_text)
     foreach(pattern IN LISTS patterns)
-        string(FIND "${source_text}" "#include \"${pattern}" position)
-        if(NOT position EQUAL -1)
+        get_filename_component(pattern_name "${pattern}" NAME)
+        string(REPLACE "." "\\." pattern_regex "${pattern_name}")
+        string(REGEX MATCH
+            "#[ \t]*include[ \t]*[<\"][^>\"]*${pattern_regex}[>\"]"
+            forbidden_include
+            "${source_text}")
+        if(NOT forbidden_include STREQUAL "")
             message(FATAL_ERROR "Forbidden architecture dependency ${pattern} in ${file}")
         endif()
     endforeach()
@@ -82,15 +87,29 @@ check_forbidden_include(
     "crystal/ide/toolchain.hpp;crystal/ide/project.hpp"
 )
 
-foreach(contract_header IN ITEMS
-    include/crystal/ide/application_contracts.hpp
-    include/crystal/ide/application_runtime.hpp
+file(GLOB contract_headers RELATIVE "${CRYSTAL_SOURCE_ROOT}"
+    "${CRYSTAL_SOURCE_ROOT}/include/crystal/ide/application*.hpp"
 )
+foreach(contract_header IN LISTS contract_headers)
     check_forbidden_include(
         "${contract_header}"
-        "crystal/ide/compiler.hpp;crystal/ide/project.hpp;crystal/ide/toolchain.hpp;crystal/ide/workbench_session.hpp;crystal/ide/task_scheduler.hpp;crystal/ide/process.hpp"
+        "compiler.hpp;project.hpp;toolchain.hpp;workbench_session.hpp;task_scheduler.hpp;process.hpp;diagnostics.hpp"
     )
     file(READ "${CRYSTAL_SOURCE_ROOT}/${contract_header}" contract_text)
+    string(REGEX MATCHALL
+        "#[ \t]*include[ \t]*[<\"][^>\"]*crystal/ide/[^>\"]*[>\"]"
+        contract_internal_includes
+        "${contract_text}")
+    foreach(internal_include IN LISTS contract_internal_includes)
+        string(REGEX MATCH
+            "(application_contracts|application_runtime|diagnostic|error|task)\\.hpp[>\"]"
+            allowed_include
+            "${internal_include}")
+        if(allowed_include STREQUAL "")
+            message(FATAL_ERROR
+                "Application contract includes a non-contract header: ${contract_header}")
+        endif()
+    endforeach()
     string(FIND "${contract_text}" "#include <windows.h>" windows_contract_position)
     if(NOT windows_contract_position EQUAL -1)
         message(FATAL_ERROR "Win32 include leaked into application contract: ${contract_header}")
@@ -106,11 +125,32 @@ if(cmake_text MATCHES "target_link_libraries\\(crystal_application_contracts")
 endif()
 
 file(GLOB_RECURSE non_gui_sources
+    "${CRYSTAL_SOURCE_ROOT}/include/crystal/*.h"
     "${CRYSTAL_SOURCE_ROOT}/include/crystal/*.hpp"
+    "${CRYSTAL_SOURCE_ROOT}/src/workbench/*.c"
+    "${CRYSTAL_SOURCE_ROOT}/src/workbench/*.cc"
     "${CRYSTAL_SOURCE_ROOT}/src/workbench/*.cpp"
+    "${CRYSTAL_SOURCE_ROOT}/src/workbench/*.cxx"
+    "${CRYSTAL_SOURCE_ROOT}/src/workbench/*.h"
     "${CRYSTAL_SOURCE_ROOT}/src/workbench/*.hpp"
+    "${CRYSTAL_SOURCE_ROOT}/src/cli/*.c"
+    "${CRYSTAL_SOURCE_ROOT}/src/cli/*.cc"
     "${CRYSTAL_SOURCE_ROOT}/src/cli/*.cpp"
+    "${CRYSTAL_SOURCE_ROOT}/src/cli/*.cxx"
+    "${CRYSTAL_SOURCE_ROOT}/src/cli/*.h"
     "${CRYSTAL_SOURCE_ROOT}/src/cli/*.hpp"
+    "${CRYSTAL_SOURCE_ROOT}/src/compiler/*.c"
+    "${CRYSTAL_SOURCE_ROOT}/src/compiler/*.cc"
+    "${CRYSTAL_SOURCE_ROOT}/src/compiler/*.cpp"
+    "${CRYSTAL_SOURCE_ROOT}/src/compiler/*.cxx"
+    "${CRYSTAL_SOURCE_ROOT}/src/compiler/*.h"
+    "${CRYSTAL_SOURCE_ROOT}/src/compiler/*.hpp"
+    "${CRYSTAL_SOURCE_ROOT}/src/debug/*.c"
+    "${CRYSTAL_SOURCE_ROOT}/src/debug/*.cc"
+    "${CRYSTAL_SOURCE_ROOT}/src/debug/*.cpp"
+    "${CRYSTAL_SOURCE_ROOT}/src/debug/*.cxx"
+    "${CRYSTAL_SOURCE_ROOT}/src/debug/*.h"
+    "${CRYSTAL_SOURCE_ROOT}/src/debug/*.hpp"
 )
 foreach(non_gui_file IN LISTS non_gui_sources)
     file(READ "${non_gui_file}" non_gui_text)
@@ -122,7 +162,11 @@ foreach(non_gui_file IN LISTS non_gui_sources)
 endforeach()
 
 file(GLOB_RECURSE gui_sources
+    "${CRYSTAL_SOURCE_ROOT}/src/gui/*.c"
+    "${CRYSTAL_SOURCE_ROOT}/src/gui/*.cc"
     "${CRYSTAL_SOURCE_ROOT}/src/gui/*.cpp"
+    "${CRYSTAL_SOURCE_ROOT}/src/gui/*.cxx"
+    "${CRYSTAL_SOURCE_ROOT}/src/gui/*.h"
     "${CRYSTAL_SOURCE_ROOT}/src/gui/*.hpp"
 )
 foreach(gui_file IN LISTS gui_sources)

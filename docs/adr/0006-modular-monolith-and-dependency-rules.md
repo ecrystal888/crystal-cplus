@@ -52,6 +52,7 @@ crystal_workbench (INTERFACE composition facade)
 - TaskScheduler 已使用有界并发队列，默认上限 min(4, hardware_concurrency)，可显式配置。
 - TaskScheduler 已升级为固定 worker pool；wait_scheduled 与直接 start/wait 分离，排队任务不会抢跑创建线程。
 - TaskScheduler 终态历史默认保留最近 256 个 TaskSnapshot/进度记录，未拉取事件队列默认上限 4096，两者最小为 1；任务完成时按 TaskId 自动裁剪最旧终态任务并清理进度，支持显式 `prune_finished()`。事件队列满时以摊还 O(1) 丢弃最旧项并由 `dropped_events()` 累计计数；`wait()` 等待任务终态、完成事件发布和自动裁剪完成。
+- TaskScheduler 待执行队列默认上限 1024 且最小为 1，过载任务被拒绝并发布 cancelled 完成事件；析构从所有者线程取消任务并 join worker，回调不持有调度器强引用。
 - ProjectBuildService 通过 TaskPhase 事件报告准备、目标、单元编译/缓存、链接、状态保存和目标完成；Scheduler 自动注入 TaskId。
 - `project.cpp` 已拆为 JSON storage、ProjectModel、ProjectTemplates 和 ProjectBuild 四个实现文件，公共 API 不变。
 - `project_state` 收口 schema v2 状态与原子保存；`project_dependencies` 负责项目路径集合、唯一文件签名、构建内缓存与稳定性复核；`project_build_plan` 负责输出名、profile、目标签名和 include 参数计划。

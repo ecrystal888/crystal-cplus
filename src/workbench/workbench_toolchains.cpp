@@ -229,7 +229,8 @@ Status WorkbenchSession::update_toolchain(ToolchainUpdate update) {
     if (update.root) {
         definition.root = std::move(*update.root);
     }
-    if (!update.trusted_include_directories.empty()) {
+    if (update.replace_trusted_include_directories
+        || !update.trusted_include_directories.empty()) {
         const auto trusted_includes =
             normalize_trusted_includes(update.trusted_include_directories);
         if (!trusted_includes) {
@@ -237,10 +238,12 @@ Status WorkbenchSession::update_toolchain(ToolchainUpdate update) {
         }
         definition.trusted_include_directories = *trusted_includes;
     }
-    if (!update.debug_arguments.empty() && !definition.profiles.empty()) {
+    if ((update.replace_debug_arguments || !update.debug_arguments.empty())
+        && !definition.profiles.empty()) {
         definition.profiles[0].compiler_arguments = std::move(update.debug_arguments);
     }
-    if (!update.release_arguments.empty() && definition.profiles.size() > 1) {
+    if ((update.replace_release_arguments || !update.release_arguments.empty())
+        && definition.profiles.size() > 1) {
         definition.profiles[1].compiler_arguments = std::move(update.release_arguments);
     }
     const Status updated = registry.add_or_update(std::move(definition), true);

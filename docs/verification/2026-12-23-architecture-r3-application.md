@@ -2,7 +2,7 @@
 
 - Debug CTest：9/9 通过
 - Release CTest：9/9 通过
-- Release 两次清洁构建 SHA-256：`EE7F7CB409AAFF50A40D26CC24B4C9E4A1662553DCB2CF04678A9D57FFEA1C5F`
+- Release 两次清洁构建 SHA-256：`C00AC040574E34E216DE551C8239F39CAB0BB2302D6AE12564AC9D3A57CE9163`
 
 ## 新增应用层目标
 
@@ -20,6 +20,7 @@
 - 排队任务保持 pending，不调用 AsyncOperation.start，也不创建任务线程。
 - worker 通过 execute_inline() 运行任务；提交方直接调用 wait_scheduled() 不会抢跑自动启动，`TaskScheduler::wait()` 使用完成发布屏障。
 - 终态任务历史默认上限 256，未拉取事件队列默认上限 4096，构造参数小于 1 时钳制为 1。
+- 待执行队列默认上限 1024，构造参数最小为 1；队列满时拒绝新任务、将其置为 cancelled 并发布 `pending task queue limit exceeded` 完成事件。
 - 仅完成事件已发布的终态任务参与按 TaskId 自动裁剪；`prune_finished(keep_recent)` 支持显式裁剪，运行中或尚未发布完成事件的任务不会被删除。
 - 事件队列使用 deque，满队列时以摊还 O(1) 丢弃最旧事件并累计到 `dropped_events()`；`drain_events()` 按原顺序取走当前保留事件。
 - `wait()` 在任务终态后继续等待完成事件发布和自动裁剪完成，调用方返回时快照与事件已处于一致状态。
@@ -99,6 +100,7 @@
 - CLI 的 project new/list/clean/build 与 toolchain 路径探测已全部通过 WorkbenchSession；CLI 源码不再直接引用 registry、项目构建服务、模板生成器或进程执行器。
 - bounded=1 测试证明第一任务 running、第二任务 pending；取消后两者进入 cancelled。
 - session 测试验证 pending 取消立即完成且不产生 running 事件，以及调度器在运行中/排队中任务存在时析构会取消并同步回收 worker。
+- session 测试验证待执行队列上限、过载拒绝事件、pending 数量/上限查询和 0 值钳制。
 - session 测试验证终态历史上限、事件队列上限、最旧事件丢弃精确计数、非终态保留、显式 prune_finished、0 上限钳制，以及 wait 返回前的完成发布屏障。
 - fixed worker pool 下项目完成事件正确发布，覆盖 wait 抢跑启动竞争。
 - session 测试观察到项目 preparing、compiling、linking、saving_state、target running 和 terminal completed 阶段事件。

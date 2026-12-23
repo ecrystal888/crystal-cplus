@@ -215,6 +215,10 @@ bool ProcessInputBuffer::write(std::string chunk) {
         if (closed_ || broken_) {
             return false;
         }
+        if (chunk.size() > max_pending_bytes - pending_bytes_) {
+            return false;
+        }
+        pending_bytes_ += chunk.size();
         chunks_.push_back(std::move(chunk));
     }
     condition_.notify_one();
@@ -238,6 +242,7 @@ std::optional<std::string> ProcessInputBuffer::take() {
         return std::nullopt;
     }
     std::string chunk = std::move(chunks_.front());
+    pending_bytes_ -= chunk.size();
     chunks_.pop_front();
     return chunk;
 }

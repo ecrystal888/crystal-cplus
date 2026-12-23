@@ -48,7 +48,7 @@ ctest --preset windows-x64-debug -R "^gdb_sourcemap$" --output-on-failure
 - `gdb_sourcemap` CTest 通过。
 - Debug CTest：12/12 通过。
 - Release CTest：12/12 通过。
-- Release CLI SHA-256 保持 `EE7F7CB409AAFF50A40D26CC24B4C9E4A1662553DCB2CF04678A9D57FFEA1C5F`；本变更仅新增验收脚本和测试注册，不改变 CLI 对象。
+- Release CLI SHA-256：`C00AC040574E34E216DE551C8239F39CAB0BB2302D6AE12564AC9D3A57CE9163`。
 
 ## 当前边界
 

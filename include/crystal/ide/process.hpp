@@ -21,6 +21,8 @@ namespace crystal::ide {
 
 class ProcessInputBuffer final {
 public:
+    static constexpr std::size_t max_pending_bytes = 1U * 1024U * 1024U;
+
     bool write(std::string chunk);
     void close();
 
@@ -32,6 +34,7 @@ private:
     std::mutex mutex_;
     std::condition_variable condition_;
     std::deque<std::string> chunks_;
+    std::size_t pending_bytes_{0};
     bool closed_{false};
     bool broken_{false};
 };
