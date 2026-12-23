@@ -1,6 +1,7 @@
 #include "test.hpp"
 
 #include "crystal/ide/process.hpp"
+#include "../src/workbench/platform_adapter.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -144,6 +145,39 @@ RP_TEST("process") {
     RP_REQUIRE(truncation.started);
     RP_REQUIRE(truncation.standard_output_truncated);
     RP_REQUIRE(truncation.standard_output.size() <= 8U);
+
+#ifdef _WIN32
+    const auto watch_stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    const std::filesystem::path watch_directory =
+        std::filesystem::temp_directory_path()
+        / ("crystal-watch-probe-" + std::to_string(watch_stamp));
+    std::filesystem::create_directories(watch_directory);
+    crystal::ide::platform::DirectoryChangeWatcher watcher;
+    std::string watch_error;
+    RP_REQUIRE(watcher.start(watch_directory, watch_error));
+    RP_REQUIRE(watcher.active());
+    std::filesystem::create_directories(watch_directory / ".crystal-build");
+    {
+        std::ofstream ignored(watch_directory / ".crystal-build/ignored.txt");
+        ignored << "ignored";
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    RP_REQUIRE(!watcher.changed());
+    {
+        std::ofstream visible(watch_directory / "visible.txt");
+        visible << "visible";
+    }
+    const auto watch_deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    while (!watcher.changed() && std::chrono::steady_clock::now() < watch_deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    RP_REQUIRE(watcher.changed());
+    watcher.stop();
+    RP_REQUIRE(!watcher.active());
+    std::error_code watch_ignored;
+    std::filesystem::remove_all(watch_directory, watch_ignored);
+#endif
 
     const auto missing = ProcessRunner::run(ProcessRequest{
         .executable = std::filesystem::path(L"this-executable-does-not-exist-7f4692.exe"),

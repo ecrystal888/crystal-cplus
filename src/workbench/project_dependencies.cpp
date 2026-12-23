@@ -242,17 +242,20 @@ Status verify_target_inputs_stable(
     const DependencyPathSnapshot& expected_path_snapshot,
     const std::map<std::string, UnitState>& units,
     const std::map<std::string, DependencyState>& dependency_files,
-    std::span<const std::filesystem::path> trusted_include_directories) {
-    const auto path_snapshot = snapshot_dependency_paths(project);
-    if (!path_snapshot) {
-        return std::unexpected(path_snapshot.error());
-    }
-    if (path_snapshot->hash != expected_path_snapshot.hash
-        || path_snapshot->count != expected_path_snapshot.count) {
-        return std::unexpected(Error{
-            ErrorCode::conflict,
-            "dependency search tree changed during target build",
-        });
+    std::span<const std::filesystem::path> trusted_include_directories,
+    bool verify_dependency_paths) {
+    if (verify_dependency_paths) {
+        const auto path_snapshot = snapshot_dependency_paths(project);
+        if (!path_snapshot) {
+            return std::unexpected(path_snapshot.error());
+        }
+        if (path_snapshot->hash != expected_path_snapshot.hash
+            || path_snapshot->count != expected_path_snapshot.count) {
+            return std::unexpected(Error{
+                ErrorCode::conflict,
+                "dependency search tree changed during target build",
+            });
+        }
     }
     std::vector<std::string> dependencies;
     dependencies.reserve(dependency_files.size());

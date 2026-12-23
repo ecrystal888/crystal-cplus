@@ -36,7 +36,7 @@
 
 - Debug CTest：9/9 通过
 - Release CTest：9/9 通过
-- Release 连续两次清洁构建 SHA-256：`C9AFE665F631E7533CC422F539678330EA65434BF89B528EF824AEC5C5DF8720`
+- Release 连续两次清洁构建 SHA-256：`ADEECCF5BE419BB3927D8C35CC41A5FA5CF38664EF192AF791FE0B85312B5C27`
 - `tests/test_project.cpp`：覆盖共享依赖选择性重建、传递依赖、内容/时间戳/大小冲突、`__has_include`、遮蔽、缺失恢复、旧状态迁移、项目外依赖和状态去重结构。
 - `tests/test_compiler.cpp`：覆盖 depfile 解析成功/失败、资源上限、中文与空格路径、参数覆盖防护。
 - 并行迭代：`project_compile` 有界编译池、`--jobs N`、共享取消、回调串行化和稳定结果合并已通过并发生成警告回归。
@@ -45,6 +45,7 @@
 - 受信任 SDK：工具链注册表持久化受信任 include 根，自动注入编译参数并跟踪外部已引用头文件，未登记外部头继续被拒绝。
 - 错误模型：ProcessResult 与 ToolchainInfo 已增加稳定错误码并保留旧字段；进程/探测分类回归通过。
 - 注册表合同：ToolchainRegistry 新增 Status 重载，Session 与项目构建改用结构化结果；bool/string 接口保持兼容。
+- 构建期监视：scoped DirectoryChangeWatcher 替代目标间重复全树扫描，忽略构建目录变化，失败时自动回退扫描。
 
 ## 已接受边界
 
@@ -56,6 +57,6 @@
 
 1. 引入项目文件监视或目录代次，减少全项目路径集合扫描和新增文件导致的保守重建。
 2. 按编译单元耗时与依赖图进一步优化并行调度策略。
-3. 为核心构建增加文件监视或目录代次，降低项目路径集合扫描成本。
+3. 将 scoped watcher 扩展为持久会话级监视/目录代次，降低每次构建的初始扫描成本。
 4. 为核心构建增加 SDK/目录版本签名和更细粒度的失效范围。
 5. 核心构建验收完成后，进入受许可证决策约束的 G4B Qt 工作台与 GDB/MI。

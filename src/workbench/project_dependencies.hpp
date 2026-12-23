@@ -54,6 +54,7 @@ using DependencySignatureCache =
     const DependencyPathSnapshot& expected_path_snapshot,
     const std::map<std::string, UnitState>& units,
     const std::map<std::string, DependencyState>& dependency_files,
-    std::span<const std::filesystem::path> trusted_include_directories);
+    std::span<const std::filesystem::path> trusted_include_directories,
+    bool verify_dependency_paths = true);
 
 }  // namespace crystal::ide::detail

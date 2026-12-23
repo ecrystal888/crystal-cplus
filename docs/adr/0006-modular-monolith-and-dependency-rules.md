@@ -63,6 +63,7 @@ crystal_workbench (INTERFACE composition facade)
 - 外部 include 信任归属于工具链注册表；项目只能消费受信任根，未登记外部依赖继续触发 containment 拒绝。
 - 进程执行结果提供稳定 `ErrorCode`，工具链探测以可选错误码表示不可用/参数/IO 分类，同时保留原有 `termination_reason`、缺失工具和文本字段。
 - `ToolchainRegistry` 提供 Status 重载作为新合同，Session 与项目构建不再解析文本；旧 bool/string 重载作为兼容外观委托同一操作。
+- 构建期目录监视以 `crystal_platform::DirectoryChangeWatcher` 暴露，Win32 重叠 I/O、通知解析和内部目录过滤留在平台层；上层仅消费 changed/failed 状态并保留扫描回退。
 - `WorkbenchSession` 已统一工具链与项目用例；展示层通过 Session 创建/读取/清理/构建项目并探测工具链，架构守卫禁止直接调用领域服务或进程执行器。
 - 工具链注册表写操作增加跨进程文件锁和随机临时文件名；Session 的当前项目查询改为持锁返回值副本，公共应用接口不暴露内部可变状态引用。
 - 项目创建 DTO 增加稳定 `ErrorCode`，构建锁与安全清理改为 `Status`；项目创建、清理的冲突、参数、路径越界和 IO 错误不再被应用层压成单一 `project_invalid`。

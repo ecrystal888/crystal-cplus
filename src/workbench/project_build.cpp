@@ -107,10 +107,19 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
     const std::string configuration_name =
         request.configuration == BuildConfiguration::debug ? "debug" : "release";
     const std::filesystem::path build_root = project.root / ".crystal-build" / configuration_name;
+    platform::DirectoryChangeWatcher path_watcher;
+    std::string watcher_error;
+    const bool path_watcher_active = path_watcher.start(project.root, watcher_error);
     const auto path_snapshot = snapshot_dependency_paths(project);
     if (!path_snapshot) {
         result.error_code = path_snapshot.error().code;
         result.error_message = path_snapshot.error().message;
+        return result;
+    }
+    if (path_watcher_active && path_watcher.changed()) {
+        result.error_code = ErrorCode::conflict;
+        result.error_message =
+            "project paths changed while the build snapshot was being taken";
         return result;
     }
     bool all_success = true;
@@ -356,12 +365,33 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
             continue;
         }
 
+        if (path_watcher_active && path_watcher.changed()) {
+            target_result.error_code = ErrorCode::conflict;
+            target_result.error_message = path_watcher.failed()
+                                              ? "project directory watcher failed"
+                                              : "project paths changed during target build";
+            all_success = false;
+            remember_target_failure(result, target_result);
+            result.targets.push_back(std::move(target_result));
+            continue;
+        }
         const Status stable_inputs = detail::verify_target_inputs_stable(
             project,
             *path_snapshot,
             current_units,
             current_dependency_files,
-            toolchain->trusted_include_directories);
+            toolchain->trusted_include_directories,
+            !path_watcher_active);
+        if (path_watcher_active && path_watcher.changed()) {
+            target_result.error_code = ErrorCode::conflict;
+            target_result.error_message = path_watcher.failed()
+                                              ? "project directory watcher failed"
+                                              : "project paths changed during target build";
+            all_success = false;
+            remember_target_failure(result, target_result);
+            result.targets.push_back(std::move(target_result));
+            continue;
+        }
         if (!stable_inputs) {
             target_result.error_code = stable_inputs.error().code;
             target_result.error_message = stable_inputs.error().message;

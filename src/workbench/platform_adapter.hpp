@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <string_view>
 
@@ -52,6 +53,26 @@ public:
 
 private:
     std::uintptr_t handle_{0};
+};
+
+class DirectoryChangeWatcher final {
+public:
+    DirectoryChangeWatcher();
+    DirectoryChangeWatcher(const DirectoryChangeWatcher&) = delete;
+    DirectoryChangeWatcher& operator=(const DirectoryChangeWatcher&) = delete;
+    ~DirectoryChangeWatcher();
+
+    [[nodiscard]] bool start(
+        const std::filesystem::path& root,
+        std::string& error);
+    void stop() noexcept;
+    [[nodiscard]] bool active() const noexcept;
+    [[nodiscard]] bool changed() const noexcept;
+    [[nodiscard]] bool failed() const noexcept;
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
 };
 
 }  // namespace crystal::ide::platform

@@ -155,3 +155,5 @@ R2 适配器文件拆补充：CompilerAdapter 的目标参数与链接实现独�
 进程与探测错误分类推进：ProcessResult 增加稳定 error_code，ToolchainInfo 增加可选 error_code 与 JSON errorCode；启动、缺失路径、IO、超时、取消、执行失败和工具链不可用均由结构化分类覆盖。Debug/Release 9/9，Release 两次清洁构建 SHA-256 均为 `ED26D997FA99E1E8DD1F9E4DB7AE29B155631F6D4EBB130DCACA4D982C0F94D9`。
 
 注册表 Status 合同推进：ToolchainRegistry 的全部 load/save/变异操作新增 Status 重载，WorkbenchSession 与项目构建改用结构化结果，旧 bool/string 重载保持兼容。Debug/Release 9/9，Release 两次清洁构建 SHA-256 均为 `C9AFE665F631E7533CC422F539678330EA65434BF89B528EF824AEC5C5DF8720`。
+
+构建期目录监视推进：crystal_platform 新增 DirectoryChangeWatcher（ReadDirectoryChangesW 重叠 I/O），项目构建在初始快照后以 scoped watcher 替代各目标重复全树扫描，忽略 .crystal-build/.git，失败自动回退扫描。Debug/Release 9/9，Release 两次清洁构建 SHA-256 均为 `ADEECCF5BE419BB3927D8C35CC41A5FA5CF38664EF192AF791FE0B85312B5C27`。
