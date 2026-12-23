@@ -76,7 +76,8 @@ TaskSubmission<ProjectBuildTask> WorkbenchSession::build_project(
     return scheduler_.schedule_project_build(std::move(request), std::move(label));
 }
 
-const std::optional<std::filesystem::path>& WorkbenchSession::current_project() const noexcept {
+std::optional<std::filesystem::path> WorkbenchSession::current_project() const {
+    const std::lock_guard lock(mutex_);
     return current_project_;
 }
 

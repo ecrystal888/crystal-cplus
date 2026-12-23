@@ -6,7 +6,6 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
-#include <atomic>
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
@@ -170,10 +169,13 @@ bool ToolchainRegistry::save_to_file(
     for (const ToolchainDefinition& definition : toolchains_) {
         document["toolchains"].push_back(definition_to_json(definition));
     }
-    static std::atomic<unsigned long long> sequence{0};
+    const std::string temporary_suffix = platform::secure_random_hex(8);
+    if (temporary_suffix.empty()) {
+        error = "cannot generate temporary registry filename";
+        return false;
+    }
     std::filesystem::path temporary = path;
-    temporary += std::filesystem::path(
-        ".tmp." + std::to_string(sequence.fetch_add(1)));
+    temporary += std::filesystem::path(".tmp." + temporary_suffix);
     {
         std::ofstream output(temporary, std::ios::binary | std::ios::trunc);
         if (!output) {

@@ -129,3 +129,5 @@ R2 工作区与任务拆补充：project_workspace 收口构建锁和安全清�
 R2 CompilerAdapter 补充：项目层编译参数和链接/归档已收口到 `crystal_compiler`；新增四类链接结果与参数计划测试，架构守卫阻止 GCC 选项和直接进程调用回到项目层。`project_build.cpp` 为 383 行，`compiler.cpp` 为 475 行。Debug/Release 9/9，Release 两次清洁构建 SHA-256 均为 `590881E0DD96B59A4FDD6EB41E81F8949C253FF7F88B798FD02229B74474786F`。
 
 R3 项目工作流收口补充：新增 WorkbenchSession 的项目创建/读取/清理/构建与工具链探测接口，项目构建超时参数可透传；CLI 已无直接领域服务或进程执行器调用。应用层拆为 session/projects/toolchains 三个实现文件。Debug/Release 9/9，Release 两次清洁构建 SHA-256 均为 `74B1D268B53F689DE2A8983EB28BC7B2245710F5D23F471DBDFEE3FDD7CD7318`。
+
+R3 注册表并发补强：工具链写操作加入跨进程文件锁，保存临时名改用系统随机源；当前项目查询改为持锁副本。独占锁回归证明冲突稳定映射为 ErrorCode::conflict，并修复了错误构造中移动先于比较的求值顺序缺陷。Debug/Release 9/9，Release 两次清洁构建 SHA-256 均为 `0C331F7559553F8E0CBEC961F444132438552EAD469CEA3206FBDF65D070EB3B`。

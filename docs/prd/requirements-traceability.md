@@ -4,7 +4,7 @@
 |---|---|---|---|
 | CR-PLAT-001 | `src/workbench/process.cpp` | `tests/test_process.cpp`、句柄探针、进程树探针 | verified |
 | CR-TASK-001 | `ProcessInputBuffer`、`BuildTask`、`CompileAndRunTask` | `tests/test_tasks.cpp`、`tests/test_process.cpp` | verified |
-| CR-TOOL-001 | `src/workbench/toolchain.cpp`、工具链 CLI | `tests/test_toolchain.cpp`、`tests/test_cli.cpp` | verified |
+| CR-TOOL-001 | `toolchain.cpp`、`toolchain_registry.cpp`、`WorkbenchSession` 工具链用例 | `test_toolchain`、`test_cli`、`test_session` 跨进程锁冲突回归 | verified |
 | CR-BUILD-001 | `CompilerService`、`ProgramRunner` | `tests/test_compiler.cpp`、`tests/test_cli.cpp` | verified |
 | CR-MAP-001 | `#line` SourceMap、诊断回映、调试前缀映射 | Unicode 文件名 `__FILE__`、二进制临时前缀检查 | verified-windows |
 | CR-PROJ-001 | `ProjectFile`、五种模板 | `tests/test_project.cpp`、项目 CLI | verified |

@@ -1,5 +1,7 @@
 #include "crystal/ide/workbench_session.hpp"
 
+#include "platform_adapter.hpp"
+
 #include <algorithm>
 #include <system_error>
 #include <utility>
@@ -18,6 +20,30 @@ Status save_registry(
     std::string error;
     if (!registry.save_to_file(path, error)) {
         return std::unexpected(registry_error(ErrorCode::io_error, std::move(error)));
+    }
+    return {};
+}
+
+Status lock_registry(
+    const std::filesystem::path& path,
+    platform::FileLock& lock) {
+    std::error_code filesystem_error;
+    if (!path.parent_path().empty()) {
+        std::filesystem::create_directories(path.parent_path(), filesystem_error);
+    }
+    if (filesystem_error) {
+        return std::unexpected(registry_error(
+            ErrorCode::io_error,
+            "cannot create registry lock directory: " + filesystem_error.message()));
+    }
+    std::filesystem::path lock_path = path;
+    lock_path += ".lock";
+    std::string error;
+    std::string busy_error = "another toolchain registry update is in progress";
+    if (!lock.acquire(lock_path, error, busy_error)) {
+        const ErrorCode code =
+            error == busy_error ? ErrorCode::conflict : ErrorCode::io_error;
+        return std::unexpected(registry_error(code, std::move(error)));
     }
     return {};
 }
@@ -112,6 +138,11 @@ Status WorkbenchSession::add_toolchain(ToolchainRegistration registration) {
             "toolchain id, name and root are required"));
     }
     const std::lock_guard lock(registry_mutex_);
+    platform::FileLock registry_lock;
+    const Status locked = lock_registry(toolchain_registry_path_, registry_lock);
+    if (!locked) {
+        return std::unexpected(locked.error());
+    }
     ToolchainRegistry registry;
     std::string error;
     if (!registry.load_from_file(toolchain_registry_path_, error)) {
@@ -145,6 +176,11 @@ Status WorkbenchSession::update_toolchain(ToolchainUpdate update) {
             registry_error(ErrorCode::invalid_argument, "toolchain id is required"));
     }
     const std::lock_guard lock(registry_mutex_);
+    platform::FileLock registry_lock;
+    const Status locked = lock_registry(toolchain_registry_path_, registry_lock);
+    if (!locked) {
+        return std::unexpected(locked.error());
+    }
     ToolchainRegistry registry;
     std::string error;
     if (!registry.load_from_file(toolchain_registry_path_, error)) {
@@ -178,6 +214,11 @@ Status WorkbenchSession::update_toolchain(ToolchainUpdate update) {
 
 Status WorkbenchSession::remove_toolchain(const std::string& id) {
     const std::lock_guard lock(registry_mutex_);
+    platform::FileLock registry_lock;
+    const Status locked = lock_registry(toolchain_registry_path_, registry_lock);
+    if (!locked) {
+        return std::unexpected(locked.error());
+    }
     ToolchainRegistry registry;
     std::string error;
     if (!registry.load_from_file(toolchain_registry_path_, error)) {
@@ -197,6 +238,11 @@ Status WorkbenchSession::remove_toolchain(const std::string& id) {
 
 Status WorkbenchSession::set_toolchain_enabled(const std::string& id, bool enabled) {
     const std::lock_guard lock(registry_mutex_);
+    platform::FileLock registry_lock;
+    const Status locked = lock_registry(toolchain_registry_path_, registry_lock);
+    if (!locked) {
+        return std::unexpected(locked.error());
+    }
     ToolchainRegistry registry;
     std::string error;
     if (!registry.load_from_file(toolchain_registry_path_, error)) {
@@ -216,6 +262,11 @@ Status WorkbenchSession::set_toolchain_enabled(const std::string& id, bool enabl
 
 Status WorkbenchSession::select_default_toolchain(const std::string& id) {
     const std::lock_guard lock(registry_mutex_);
+    platform::FileLock registry_lock;
+    const Status locked = lock_registry(toolchain_registry_path_, registry_lock);
+    if (!locked) {
+        return std::unexpected(locked.error());
+    }
     ToolchainRegistry registry;
     std::string error;
     if (!registry.load_from_file(toolchain_registry_path_, error)) {
@@ -235,6 +286,11 @@ Status WorkbenchSession::select_default_toolchain(const std::string& id) {
 
 Status WorkbenchSession::reprobe_toolchain(const std::string& id) {
     const std::lock_guard lock(registry_mutex_);
+    platform::FileLock registry_lock;
+    const Status locked = lock_registry(toolchain_registry_path_, registry_lock);
+    if (!locked) {
+        return std::unexpected(locked.error());
+    }
     ToolchainRegistry registry;
     std::string error;
     if (!registry.load_from_file(toolchain_registry_path_, error)) {
@@ -255,6 +311,11 @@ Status WorkbenchSession::reprobe_toolchain(const std::string& id) {
 Result<std::size_t> WorkbenchSession::discover_toolchains(
     std::span<const std::filesystem::path> search_paths) {
     const std::lock_guard lock(registry_mutex_);
+    platform::FileLock registry_lock;
+    const Status locked = lock_registry(toolchain_registry_path_, registry_lock);
+    if (!locked) {
+        return std::unexpected(locked.error());
+    }
     ToolchainRegistry registry;
     std::string error;
     if (!registry.load_from_file(toolchain_registry_path_, error)) {

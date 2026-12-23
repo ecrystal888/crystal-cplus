@@ -2,7 +2,7 @@
 
 - Debug CTest：9/9 通过
 - Release CTest：9/9 通过
-- Release 两次清洁构建 SHA-256：`74B1D268B53F689DE2A8983EB28BC7B2245710F5D23F471DBDFEE3FDD7CD7318`
+- Release 两次清洁构建 SHA-256：`0C331F7559553F8E0CBEC961F444132438552EAD469CEA3206FBDF65D070EB3B`
 
 ## 新增应用层目标
 
@@ -23,7 +23,9 @@
 
 - 统一持有工具链注册表路径、当前项目路径和 TaskScheduler。
 - 提供工具链目录查询、增加、更新、移除、启停、默认选择、重探测和 PATH 发现入口，并在每次修改后原子保存注册表。
+- 工具链写操作同时使用会话互斥与跨进程文件锁；注册表临时文件名使用系统随机源，避免多进程碰撞和丢失更新。
 - 提供工具链路径探测、项目创建、读取、打开、清理和后台构建入口；项目构建通过 Session 透传超时、取消与事件配置。
+- `current_project()` 持锁返回路径副本，避免与 `open_project()` 并发读写产生数据竞争。
 - 提供工具链重载、项目打开、文件构建、编译运行、单程序运行和当前项目后台构建入口。
 - 提供 `configure_file_build`，把工具链默认选择、Debug/Release profile 和编译器路径解析从 CLI 移入应用层。
 - 无项目时返回稳定 `ErrorCode::not_found`。
@@ -44,6 +46,7 @@
 ## 验证
 
 - session 测试覆盖错误 expected、工具链重载与完整注册表变更、无法删除 bundled 工具链、项目创建/读取/打开/清理、无项目错误、当前项目后台构建、任务 ID、状态快照和完成事件。
+- session 测试通过独占锁持有者验证注册表写冲突返回 `ErrorCode::conflict`，并在持锁释放后继续正常持久化。
 - task 测试覆盖 RunTask 成功输出、TaskScheduler 调度、任务类型快照以及运行中取消。
 - compiler 测试覆盖目标编译参数计划，以及 executable、GUI、static library、shared library 四类产物的适配器链接。
 - 全部旧 process/toolchain/compiler/CLI/task/project/architecture 测试保持通过。

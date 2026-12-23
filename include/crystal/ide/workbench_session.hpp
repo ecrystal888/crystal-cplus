@@ -61,7 +61,7 @@ public:
         std::filesystem::path project_file);
     [[nodiscard]] Result<ProjectFile> open_project(std::filesystem::path project_file);
     [[nodiscard]] Status clean_project(std::filesystem::path project_file);
-    [[nodiscard]] const std::optional<std::filesystem::path>& current_project() const noexcept;
+    [[nodiscard]] std::optional<std::filesystem::path> current_project() const;
     [[nodiscard]] Result<BuildRequest> configure_file_build(
         BuildRequest request,
         std::string toolchain_id = {});

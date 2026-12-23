@@ -13,6 +13,10 @@
 #include <thread>
 #include <vector>
 
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
 using crystal::ide::Error;
 using crystal::ide::ErrorCode;
 using crystal::ide::ProjectBuildTask;
@@ -91,6 +95,28 @@ RP_TEST("session") {
     RP_REQUIRE(initial_catalog.has_value());
     RP_REQUIRE_EQ(initial_catalog->default_toolchain_id, std::string("mingw"));
 
+#ifdef _WIN32
+    std::filesystem::path lock_path = registry_path;
+    lock_path += L".lock";
+    HANDLE held_lock = CreateFileW(
+        lock_path.c_str(),
+        GENERIC_READ | GENERIC_WRITE,
+        0,
+        nullptr,
+        OPEN_ALWAYS,
+        FILE_ATTRIBUTE_NORMAL,
+        nullptr);
+    RP_REQUIRE(held_lock != INVALID_HANDLE_VALUE);
+    ToolchainRegistration blocked_registration;
+    blocked_registration.id = "blocked";
+    blocked_registration.name = "Blocked";
+    blocked_registration.root = std::filesystem::path(CRYSTAL_TEST_MINGW_ROOT);
+    const auto blocked = session.add_toolchain(std::move(blocked_registration));
+    CloseHandle(held_lock);
+    RP_REQUIRE(!blocked.has_value());
+    RP_REQUIRE(blocked.error().code == ErrorCode::conflict);
+#endif
+
     ToolchainRegistration registration;
     registration.id = "local";
     registration.name = "Local";
@@ -146,6 +172,7 @@ RP_TEST("session") {
     const auto opened = session.open_project(project_file);
     RP_REQUIRE(opened.has_value());
     RP_REQUIRE_EQ(opened->name, std::string("SessionProject"));
+    RP_REQUIRE(session.current_project().has_value());
 
     const auto scheduled = session.build_current_project(
         "mingw",
