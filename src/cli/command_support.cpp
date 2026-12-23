@@ -81,7 +81,7 @@ void print_usage() {
         "  crystal-cpp-ide project new --template NAME --name NAME --root DIR\n"
         "  crystal-cpp-ide project list FILE\n"
         "  crystal-cpp-ide project build FILE --toolchain-config FILE [--toolchain ID]\n"
-        "      [--config debug|release] [--timeout MS]\n"
+        "      [--config debug|release] [--timeout MS] [--jobs N]\n"
         "  crystal-cpp-ide project clean FILE\n"
         "\n"
         "The environment variable CRYSTAL_CXX supplies the default C++ compiler.\n");

@@ -72,6 +72,7 @@ struct ProjectBuildRequest {
     ProcessOutputCallback on_standard_output{};
     ProcessOutputCallback on_standard_error{};
     std::uint32_t timeout_milliseconds{120U * 1000U};
+    std::size_t max_parallel_compiles{0};
 };
 
 struct TargetBuildResult {

@@ -58,6 +58,7 @@ crystal_workbench (INTERFACE composition facade)
 - CompilerAdapter 边界已建立：项目层通过 `target_compile_arguments` 和 `CompilerService::link` 请求编译/链接计划；`ar.exe`、静态/共享/GUI 链接参数、进程执行和 GCC 诊断解析都留在 `crystal_compiler`。
 - CompilerAdapter 实现拆为 `compiler_adapter.cpp` 与 `compiler_dependencies.cpp`；GCC 参数、链接/归档和 `-MMD` depfile 语法由 `crystal_compiler` 持有，项目层只消费结构化依赖路径。
 - 增量构建采用依赖内容哈希与项目路径集合组合：共享头文件状态唯一存储，新增/遮蔽候选保守失效；源代码与依赖在编译前后复核，变化返回 `conflict`。
+- `project_compile` 提供单元级有界并行执行，保持项目 schema、任务取消链和回调串行合同；链接与状态提交仍在所有单元完成后执行。
 - `WorkbenchSession` 已统一工具链与项目用例；展示层通过 Session 创建/读取/清理/构建项目并探测工具链，架构守卫禁止直接调用领域服务或进程执行器。
 - 工具链注册表写操作增加跨进程文件锁和随机临时文件名；Session 的当前项目查询改为持锁返回值副本，公共应用接口不暴露内部可变状态引用。
 - 项目创建 DTO 增加稳定 `ErrorCode`，构建锁与安全清理改为 `Status`；项目创建、清理的冲突、参数、路径越界和 IO 错误不再被应用层压成单一 `project_invalid`。

@@ -93,7 +93,7 @@ int command_project(const std::vector<std::wstring>& arguments) {
     for (std::size_t index = 2; index < arguments.size(); ++index) {
         const std::wstring& option = arguments[index];
         if ((option == L"--toolchain-config" || option == L"--toolchain"
-             || option == L"--config" || option == L"--timeout")
+             || option == L"--config" || option == L"--timeout" || option == L"--jobs")
             && index + 1 >= arguments.size()) {
             write_stderr("missing value for " + wide_to_utf8(option) + "\n");
             return 2;
@@ -119,6 +119,13 @@ int command_project(const std::vector<std::wstring>& arguments) {
                 return 2;
             }
             request.timeout_milliseconds = *value;
+        } else if (option == L"--jobs") {
+            const auto value = parse_unsigned(arguments[++index]);
+            if (!value) {
+                write_stderr("--jobs must be a non-negative integer\n");
+                return 2;
+            }
+            request.max_parallel_compiles = *value;
         } else {
             write_stderr("unknown project build option: " + wide_to_utf8(option) + "\n");
             return 2;

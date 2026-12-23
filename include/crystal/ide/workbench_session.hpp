@@ -81,7 +81,8 @@ public:
     [[nodiscard]] Result<TaskSubmission<ProjectBuildTask>> build_current_project(
         std::string toolchain_id = {},
         BuildConfiguration configuration = BuildConfiguration::release,
-        std::string label = "project build");
+        std::string label = "project build",
+        std::size_t max_parallel_compiles = 0);
 
     [[nodiscard]] TaskScheduler& tasks() noexcept;
     [[nodiscard]] const TaskScheduler& tasks() const noexcept;

@@ -56,6 +56,7 @@ add_library(crystal_project STATIC
     src/workbench/project_build.cpp
     src/workbench/project_build_plan.cpp
     src/workbench/project_build_task.cpp
+    src/workbench/project_compile.cpp
     src/workbench/project_dependencies.cpp
     src/workbench/project_json.cpp
     src/workbench/project_model.cpp

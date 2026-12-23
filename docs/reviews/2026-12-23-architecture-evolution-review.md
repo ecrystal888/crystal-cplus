@@ -143,3 +143,5 @@ R3 构建错误传播补充：BuildResult、LinkResult、TargetBuildResult、Pro
 R2 适配器文件拆补充：CompilerAdapter 的目标参数与链接实现独立为 compiler_adapter.cpp（92 行），compiler.cpp 降至 425 行，compiler_tasks.cpp 只处理异步任务协议。Debug/Release 9/9，Release 两次清洁构建 SHA-256 均为 `9A604DB389F0AB0C4A94D81FFFB1EEEBE610936C0848E618E02933A3FA1ECFDA`。
 
 依赖感知增量与专家验收：三位专家审查识别并关闭了新头文件/遮蔽、共享依赖膨胀、编译竞态和 depfile 职责泄漏问题。最终采用编译器 depfile 内容哈希 + 项目路径集合 + schema v2 唯一文件表 + 双阶段稳定性复核；`CR-PROJ-002` 升级为 verified。Debug/Release 9/9，Release 两次清洁构建 SHA-256 均为 `CAF0C1B7266BF2FF415BC710B36B0273D1D80A9B918E47810047A700CEB58550`，详见 `docs/reviews/2026-12-23-dependency-incremental-acceptance-review.md`。
+
+有界并行编译推进：新增 `project_compile` 与 `ProjectBuildRequest::max_parallel_compiles`/CLI `--jobs N`，默认 min(4, hardware_concurrency)、硬上限 64；共享取消链，输出回调串行化，结果按源顺序合并。并发 warning 回归与非法参数测试通过；Debug/Release 9/9，Release 两次清洁构建 SHA-256 均为 `EB50DBBA88FE5B87D442B9E8663F6BEB410478CCD8D341280576D57B6C2D89C5`。

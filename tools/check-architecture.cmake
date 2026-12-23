@@ -103,6 +103,8 @@ foreach(portable_file IN ITEMS
     src/workbench/project_build_plan.cpp
     src/workbench/project_build_plan.hpp
     src/workbench/project_build_task.cpp
+    src/workbench/project_compile.cpp
+    src/workbench/project_compile.hpp
     src/workbench/project_dependencies.cpp
     src/workbench/project_dependencies.hpp
     src/workbench/project_model.cpp

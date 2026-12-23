@@ -5,11 +5,13 @@
 #include "crystal/ide/toolchain.hpp"
 
 #include <chrono>
+#include <atomic>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <string>
 #include <string_view>
+#include <thread>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -96,6 +98,7 @@ RP_TEST("project") {
     request.toolchain_registry = registry_path;
     request.toolchain_id = "mingw";
     request.configuration = BuildConfiguration::release;
+    request.max_parallel_compiles = 2;
     const auto first = ProjectBuildService::build(request);
     RP_REQUIRE(first.success);
     RP_REQUIRE_EQ(first.targets.size(), std::size_t{1});
@@ -220,6 +223,47 @@ RP_TEST("project") {
         RP_REQUIRE_EQ(built.targets.size(), std::size_t{1});
         RP_REQUIRE(std::filesystem::is_regular_file(built.targets[0].output_file));
     }
+
+    const auto parallel_created = crystal::ide::create_project_from_template(
+        "console-c", "ParallelWarnings", projects / "parallel-warnings");
+    RP_REQUIRE(parallel_created.success);
+    {
+        std::ofstream output(
+            projects / "parallel-warnings/src/second.c",
+            std::ios::binary | std::ios::trunc);
+        output << "#warning second parallel warning\n"
+                  "int second_value(void) { return 2; }\n";
+    }
+    {
+        std::ofstream output(
+            projects / "parallel-warnings/src/main.c",
+            std::ios::binary | std::ios::trunc);
+        output << "#warning first parallel warning\n"
+                  "int second_value(void);\n"
+                  "int main(void) { return second_value() == 2 ? 0 : 1; }\n";
+    }
+    ProjectFile parallel_project;
+    RP_REQUIRE(parallel_project.load_from_file(
+        parallel_created.project_file, error));
+    parallel_project.targets[0].source_files = {"src/main.c", "src/second.c"};
+    RP_REQUIRE(parallel_project.save_to_file(parallel_created.project_file, error));
+    std::atomic<int> active_callbacks{0};
+    std::atomic<bool> overlapping_callbacks{false};
+    request.on_standard_error =
+        [&active_callbacks, &overlapping_callbacks](std::string_view) {
+            if (active_callbacks.fetch_add(1) != 0) {
+                overlapping_callbacks.store(true);
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            active_callbacks.fetch_sub(1);
+        };
+    request.project_file = parallel_created.project_file;
+    const auto parallel_built = ProjectBuildService::build(request);
+    request.on_standard_error = {};
+    RP_REQUIRE(parallel_built.success);
+    RP_REQUIRE(!overlapping_callbacks.load());
+    RP_REQUIRE(parallel_built.targets[0].diagnostics.size() >= std::size_t{2});
+    RP_REQUIRE_EQ(parallel_built.targets[0].rebuilt_units.size(), std::size_t{2});
 
     const auto conditional_created = crystal::ide::create_project_from_template(
         "console-cpp", "Conditional", projects / "conditional");

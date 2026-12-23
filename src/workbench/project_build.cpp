@@ -4,6 +4,7 @@
 #include "platform_adapter.hpp"
 #include "project_dependencies.hpp"
 #include "project_build_plan.hpp"
+#include "project_compile.hpp"
 #include "project_state.hpp"
 #include "project_workspace.hpp"
 
@@ -19,7 +20,9 @@ using detail::DependencyState;
 using detail::DependencySignatureCache;
 using detail::ProjectBuildLock;
 using detail::TargetBuildState;
+using detail::UnitCompilePlan;
 using detail::UnitState;
+using detail::compile_project_units;
 using detail::clean_project_build_tree;
 using detail::capture_project_dependencies;
 using detail::dependencies_are_current;
@@ -137,6 +140,7 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
         std::map<std::string, UnitState> current_units;
         std::map<std::string, DependencyState> current_dependency_files;
         DependencySignatureCache dependency_cache;
+        std::vector<UnitCompilePlan> compile_plans;
         bool any_rebuilt = false;
         for (std::size_t index = 0; index < target.source_files.size(); ++index) {
             const std::string& source_relative = target.source_files[index];
@@ -166,12 +170,6 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
             }
             const std::filesystem::path object_name = object_file_name(index);
             object_names.push_back((std::filesystem::path("obj") / object_name).generic_string());
-            const UnitState unit_state{
-                .timestamp = timestamp,
-                .size = static_cast<std::uint64_t>(source_content.size),
-                .content_hash = source_content.hash,
-                .dependencies = {},
-            };
             const std::filesystem::path object_path = object_directory / object_name;
             const auto previous = previous_state.units.find(source_relative);
             bool dependencies_current = false;
@@ -186,15 +184,20 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
             const bool needs_compile =
                 !std::filesystem::is_regular_file(object_path)
                 || previous == previous_state.units.end()
-                || previous->second.timestamp != unit_state.timestamp
-                || previous->second.size != unit_state.size
-                || previous->second.content_hash != unit_state.content_hash
+                || previous->second.timestamp != timestamp
+                || previous->second.size != static_cast<std::uint64_t>(source_content.size)
+                || previous->second.content_hash != source_content.hash
                 || !previous->second.dependencies_tracked
                 || dependency_paths_changed
                 || !dependencies_current
                 || previous_state.target_signature != target_signature;
             if (!needs_compile) {
-                UnitState cached_unit = unit_state;
+                UnitState cached_unit{
+                    .timestamp = timestamp,
+                    .size = static_cast<std::uint64_t>(source_content.size),
+                    .content_hash = source_content.hash,
+                    .dependencies = {},
+                };
                 cached_unit.dependencies_tracked = true;
                 cached_unit.dependencies = previous->second.dependencies;
                 for (const std::string& dependency : cached_unit.dependencies) {
@@ -211,12 +214,6 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
                         "cached " + target.name + ":" + source_relative);
                 }
                 continue;
-            }
-
-            if (request.on_event) {
-                request.on_event(
-                    TaskPhase::compiling,
-                    "compiling " + target.name + ":" + source_relative);
             }
 
             const auto include_arguments =
@@ -239,67 +236,92 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
             compile.use_profile_arguments = true;
             compile.compile_only = true;
             compile.capture_dependencies = true;
-            compile.cancellation = request.cancellation;
-            compile.stop_token = request.stop_token;
-            compile.on_standard_output = request.on_standard_output;
-            compile.on_standard_error = request.on_standard_error;
-            compile.timeout_milliseconds = request.timeout_milliseconds;
-            const auto compile_started = std::filesystem::file_time_type::clock::now();
-            const BuildResult compiled = CompilerService::build(compile);
-            target_result.standard_output.append(compiled.process.standard_output);
-            target_result.standard_error.append(compiled.process.standard_error);
-            target_result.diagnostics.insert(
-                target_result.diagnostics.end(),
-                compiled.diagnostics.begin(), compiled.diagnostics.end());
-            if (!compiled.success) {
-                target_result.error_code = compiled.error_code == ErrorCode::internal_error
-                                               ? ErrorCode::build_failed
-                                               : compiled.error_code;
-                target_result.error_message = compiled.error_message.empty()
-                                                ? "unit compilation failed"
-                                                : compiled.error_message;
-                break;
-            }
-            std::string source_check_error;
-            const long long source_timestamp_after =
-                source_timestamp(source, source_check_error);
-            FileContentSignature source_content_after;
-            if (!source_check_error.empty()
-                || (source_check_error.empty()
-                    && !file_content_signature(
-                        source, source_content_after, source_check_error))
-                || source_timestamp_after != timestamp
-                || source_content_after.size != source_content.size
-                || source_content_after.hash != source_content.hash) {
-                target_result.error_code = ErrorCode::conflict;
-                target_result.error_message = source_check_error.empty()
-                                                  ? "source changed during compilation: "
-                                                        + source_relative
-                                                  : source_check_error;
-                break;
-            }
-            const auto captured_dependencies = capture_project_dependencies(
-                project,
-                source,
-                compiled.dependencies,
-                current_dependency_files,
-                dependency_cache,
-                compile_started);
-            if (!captured_dependencies) {
-                target_result.error_code = captured_dependencies.error().code;
-                target_result.error_message = captured_dependencies.error().message;
-                break;
-            }
-            UnitState captured_unit = unit_state;
-            captured_unit.dependencies_tracked = true;
-            captured_unit.dependencies = *captured_dependencies;
-            current_units[source_relative] = std::move(captured_unit);
-            target_result.rebuilt_units.push_back(source_relative);
-            any_rebuilt = true;
             if (request.on_event) {
                 request.on_event(
                     TaskPhase::compiling,
-                    "compiled " + target.name + ":" + source_relative);
+                    "compiling " + target.name + ":" + source_relative);
+            }
+            compile_plans.push_back(UnitCompilePlan{
+                .needs_compile = true,
+                .source_relative = source_relative,
+                .source = source,
+                .object_path = object_path,
+                .timestamp = timestamp,
+                .source_size = static_cast<std::uint64_t>(source_content.size),
+                .source_hash = source_content.hash,
+                .request = std::move(compile),
+            });
+        }
+
+        if (target_result.error_message.empty() && !compile_plans.empty()) {
+            const auto outcomes = compile_project_units(
+                compile_plans,
+                request,
+                request.max_parallel_compiles);
+            ErrorCode first_error_code = ErrorCode::internal_error;
+            std::string first_error_message;
+            for (std::size_t index = 0; index < compile_plans.size(); ++index) {
+                if (!outcomes[index]) {
+                    if (first_error_message.empty()) {
+                        first_error_code = ErrorCode::internal_error;
+                        first_error_message =
+                            "unit compilation produced no outcome: "
+                            + compile_plans[index].source_relative;
+                    }
+                    continue;
+                }
+                const BuildResult& compiled = outcomes[index]->result;
+                target_result.standard_output.append(compiled.process.standard_output);
+                target_result.standard_error.append(compiled.process.standard_error);
+                target_result.diagnostics.insert(
+                    target_result.diagnostics.end(),
+                    compiled.diagnostics.begin(),
+                    compiled.diagnostics.end());
+                if (!compiled.success && first_error_message.empty()) {
+                    first_error_code = compiled.error_code == ErrorCode::internal_error
+                                           ? ErrorCode::build_failed
+                                           : compiled.error_code;
+                    first_error_message = compiled.error_message.empty()
+                                              ? "unit compilation failed"
+                                              : compiled.error_message;
+                }
+            }
+            if (!first_error_message.empty()) {
+                target_result.error_code = first_error_code;
+                target_result.error_message = std::move(first_error_message);
+            } else {
+                for (std::size_t index = 0; index < compile_plans.size(); ++index) {
+                    const UnitCompilePlan& plan = compile_plans[index];
+                    const auto& outcome = *outcomes[index];
+                    const auto captured_dependencies = capture_project_dependencies(
+                        project,
+                        plan.source,
+                        outcome.result.dependencies,
+                        current_dependency_files,
+                        dependency_cache,
+                        outcome.compile_started);
+                    if (!captured_dependencies) {
+                        target_result.error_code = captured_dependencies.error().code;
+                        target_result.error_message =
+                            captured_dependencies.error().message;
+                        break;
+                    }
+                    UnitState captured_unit{
+                        .timestamp = plan.timestamp,
+                        .size = plan.source_size,
+                        .content_hash = plan.source_hash,
+                        .dependencies_tracked = true,
+                        .dependencies = *captured_dependencies,
+                    };
+                    current_units[plan.source_relative] = std::move(captured_unit);
+                    target_result.rebuilt_units.push_back(plan.source_relative);
+                    any_rebuilt = true;
+                    if (request.on_event) {
+                        request.on_event(
+                            TaskPhase::compiling,
+                            "compiled " + target.name + ":" + plan.source_relative);
+                    }
+                }
             }
         }
 

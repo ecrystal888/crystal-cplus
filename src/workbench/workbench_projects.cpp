@@ -77,7 +77,8 @@ std::optional<std::filesystem::path> WorkbenchSession::current_project() const {
 Result<TaskSubmission<ProjectBuildTask>> WorkbenchSession::build_current_project(
     std::string toolchain_id,
     BuildConfiguration configuration,
-    std::string label) {
+    std::string label,
+    std::size_t max_parallel_compiles) {
     std::optional<std::filesystem::path> project_file;
     {
         const std::lock_guard lock(mutex_);
@@ -94,6 +95,7 @@ Result<TaskSubmission<ProjectBuildTask>> WorkbenchSession::build_current_project
     request.toolchain_registry = toolchain_registry_path_;
     request.toolchain_id = std::move(toolchain_id);
     request.configuration = configuration;
+    request.max_parallel_compiles = max_parallel_compiles;
     return build_project(std::move(request), std::move(label));
 }
 

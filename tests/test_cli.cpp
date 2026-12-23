@@ -40,6 +40,23 @@ RP_TEST("cli") {
     RP_REQUIRE(
         invalid_timeout.standard_error.find("non-negative integer") != std::string::npos);
 
+    const auto invalid_jobs = ProcessRunner::run(ProcessRequest{
+        .executable = cli,
+        .arguments = {
+            "project",
+            "build",
+            "unused.json",
+            "--toolchain-config",
+            "unused.json",
+            "--jobs",
+            "4294967296",
+        },
+        .timeout_milliseconds = 10U * 1000U,
+    });
+    RP_REQUIRE(invalid_jobs.started);
+    RP_REQUIRE_EQ(invalid_jobs.exit_code, 2);
+    RP_REQUIRE(invalid_jobs.standard_error.find("non-negative integer") != std::string::npos);
+
     const auto toolchain = ProcessRunner::run(ProcessRequest{
         .executable = cli,
         .arguments = {"toolchain", "--root", CRYSTAL_TEST_MINGW_ROOT, "--json"},
@@ -180,6 +197,7 @@ RP_TEST("cli") {
             "--toolchain", "cli-toolchain",
             "--config", "release",
             "--timeout", "120000",
+            "--jobs", "2",
         },
         .timeout_milliseconds = 120U * 1000U,
     });
