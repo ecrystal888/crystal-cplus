@@ -106,7 +106,7 @@ $config = '.crystal\toolchains.json'
   out\Demo\project.crystal.json
 ```
 
-项目中间文件位于项目根 `.crystal-build`。修改工具链、编译集、宏、包含目录、源文件或任一项目头文件都会触发保守重建；未变化时跳过全部单元和链接。
+项目中间文件位于项目根 `.crystal-build`。构建使用 `-MMD` 依赖内容、项目路径集合和目录级 path-index；修改工具链、编译集、宏、包含目录、源文件或已引用头文件会精确失效，新增/遮蔽候选文件触发保守失效；未变化时跳过单元和链接。
 
 ## Windows CI
 

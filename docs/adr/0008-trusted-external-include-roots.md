@@ -7,7 +7,7 @@
 ## 决策
 
 1. 受信任外部 include 根保存在 `ToolchainDefinition::trusted_include_directories` 和工具链注册表，不写入项目文件。项目文件仍只保存项目内相对路径。
-2. `WorkbenchSession` 注册/更新工具链时把信任目录规范化为绝对路径并去重；CLI 支持重复 `--trusted-include DIR`。
+2. `WorkbenchSession` 注册/更新工具链时把信任目录规范化为绝对路径并去重；CLI 支持重复 `--trusted-include DIR`。直接加载或写入注册表时拒绝相对受信任路径。
 3. 项目构建通过 CompilerAdapter 自动把受信任目录加入 `-I`，并将其纳入目标签名；目录缺失返回 `toolchain_unavailable`，非 ASCII 信任路径返回 `unsupported`。
 4. 依赖捕获先检查项目 containment，再检查受信任根 containment。受信任根内已引用头文件以规范化绝对 UTF-8 路径存入唯一 `dependencyFiles` 表并正常用时间戳/大小/内容哈希失效。
 5. 受信任根之外的外部头文件仍返回 `path_escape`。系统头文件继续由 `-MMD` 排除并受工具链身份/版本签名约束。

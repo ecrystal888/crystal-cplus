@@ -29,7 +29,7 @@ Crystal C++ IDE 是面向 Windows 个人开发者、C/C++ 学习者和算法练�
 
 ## 4. 需求与当前状态
 
-状态：`planned`、`prototype`、`verified`、`verified-with-boundary`、`blocked`。
+状态：`planned`、`prototype`、`verified`、`verified-windows`（Windows 范围验证）、`verified-local`（本地可复现/安装验证，不代表远端发布验证）、`verified-stage`（阶段性架构验收）、`verified-with-boundary`、`blocked`。
 
 | ID | 需求 | 状态 | 验收摘要 |
 |---|---|---|---|
@@ -41,7 +41,7 @@ Crystal C++ IDE 是面向 Windows 个人开发者、C/C++ 学习者和算法练�
 | CR-PROJ-001 | 版本化项目模型 | verified | schema、安全相对路径、五类模板 |
 | CR-PROJ-002 | 项目构建图与增量 | verified | 多单元、EXE/GUI/静态库/DLL、依赖捕获+受信任 SDK 根、有界并行与实时进度、安全 clean |
 | CR-PROJ-003 | 项目边界和并发保护 | verified | 联接/符号链接拒绝、跨进程锁、JSON 大小/深度限制 |
-| CR-REL-001 | 可复现、自包含构建 | verified | 两次 Release 哈希一致、无 MinGW DLL 依赖 |
+| CR-REL-001 | 可复现、自包含构建 | verified-local | 两次 Release 哈希一致、无 MinGW DLL 依赖 |
 | CR-ARCH-001 | 模块化单体与可执行依赖边界 | verified-stage | CMake 分层目标与 architecture CTest 生效 |
 | CR-IDE-001 | 最小桌面工作台 | planned | 首次启动、文件/项目、后台任务、错误跳转 |
 | CR-DBG-001 | GDB/MI 源码级调试 | planned | 断点、栈帧、变量、继续/单步和安全停止 |
@@ -57,7 +57,7 @@ Crystal C++ IDE 是面向 Windows 个人开发者、C/C++ 学习者和算法练�
 2. CR-MAP-001 在中文目录、中文文件名、诊断、`__FILE__` 和 Debug 流中一致；G4 用 GDB 栈帧再验收一次。
 3. Crystal 独立 PRD 与追踪矩阵生效。
 4. Qt 6.12.1 与项目/第三方许可证方案得到仓库所有者确认，并在 ADR 中冻结。
-5. GUI 只调用 `BuildTask`、`CompileAndRunTask`、项目服务和调试适配器。
+5. GUI 只调用 `WorkbenchSession`、`TaskScheduler`、`RunTask`、`ProjectBuildTask`、富 `TaskEvent`/`TaskSnapshot` 和 application ports，不直接调用 compiler/project/Win32 实现。
 
 ## 6. 非功能目标
 

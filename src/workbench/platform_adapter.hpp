@@ -67,7 +67,7 @@ public:
         std::string& error);
     void stop() noexcept;
     [[nodiscard]] bool active() const noexcept;
-    [[nodiscard]] bool changed() const noexcept;
+    [[nodiscard]] bool changed() noexcept;
     [[nodiscard]] bool failed() const noexcept;
 
 private:

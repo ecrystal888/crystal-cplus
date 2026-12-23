@@ -332,14 +332,9 @@ Result<DependencyPathSnapshot> snapshot_dependency_paths(
 
     if (!index_loaded || !directories_equal(previous, current)) {
         std::string save_error;
-        if (!write_json_atomic(
-                index_path, index_to_json(current), save_error,
-                path_index_file_limit)) {
-            return std::unexpected(Error{
-                ErrorCode::io_error,
-                "cannot save project path index: " + save_error,
-            });
-        }
+        static_cast<void>(write_json_atomic(
+            index_path, index_to_json(current), save_error,
+            path_index_file_limit));
     }
 
     std::vector<std::string> path_entries;

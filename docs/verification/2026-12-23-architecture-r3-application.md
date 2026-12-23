@@ -2,7 +2,7 @@
 
 - Debug CTest：9/9 通过
 - Release CTest：9/9 通过
-- Release 两次清洁构建 SHA-256：`50853F06897035A34AE40BF8D7CE29232DC4BA49A809ECE5E15CBBF804E1969E`
+- Release 两次清洁构建 SHA-256：`F247106AC9FEBF5DC3A19A231F7566CB24F7229755E435936566784858BAF1B3`
 
 ## 新增应用层目标
 
@@ -63,7 +63,7 @@
 - 初始路径集合扫描通过 `.crystal-build/path-index.json` 按目录缓存时间戳与直接成员；后续只重扫时间戳变化的目录，并重建确定性路径哈希。索引损坏、超限或 schema 不符时自动回退全量扫描。
 - 编译失败单元不写入成功状态；项目外非系统头文件返回 `path_escape`，系统头文件由工具链路径/版本/profile 签名约束。
 - 工具链注册表支持 `trustedIncludeDirectories`/CLI `--trusted-include DIR`；受信任 SDK 头文件由 CompilerAdapter 自动加入 `-I`，按绝对路径唯一签名跟踪内容变化，未登记外部头仍返回 `path_escape`。
-- `project_compile` 提供有界并行单元编译，默认 min(4, hardware_concurrency)、显式值硬上限 64；共享取消链，输出回调统一串行化，结果按源文件顺序合并且链接在所有单元完成后进行。
+- `project_compile` 提供有界并行单元编译，单任务默认 min(4, hardware_concurrency)、硬上限 16；进程级信号量把跨任务并发编译限制为 min(hardware_concurrency, 16)。共享取消链，输出回调统一串行化，结果按源文件顺序合并且链接在所有单元完成后进行。
 - `project_progress` 统一维护项目总单元、递增完成/重建/缓存计数与耗时；并行单元完成时立即发布，旧 `on_event` 继续兼容，调度器只产生一份富事件。
 - `ProjectBuildRequest::max_parallel_compiles` 与 CLI `--jobs N` 支持显式并行度；`WorkbenchSession::build_current_project` 同步透传。
 
@@ -96,16 +96,17 @@
 - 句柄继承探针会确认复用句柄槽仍为非事件对象，Debug/Release 测试套件并发运行时不再产生假阳性。
 - process 测试验证目录 watcher 可检测外部文件新增、忽略 `.crystal-build` 内部对象变化并及时停止。
 - project 测试覆盖路径索引创建、索引损坏后全量回退与重写，以及新增/删除/内容变化场景下增量正确性。
+- toolchain 测试验证直接加载手写注册表时会拒绝相对受信任 include 路径，同时正常拒绝相对路径 add/update。
 
 ## 当前边界
 
-- `CompileAndRunResult` 已提供稳定 ErrorCode；`ProcessResult` 仍以 `termination_reason` 和原始输出为主，`ToolchainInfo` 保留缺失工具/探测错误列表，旧文本 API 继续兼容。
+- `CompileAndRunResult`、`ProcessResult`、`ToolchainInfo` 和 `ToolchainRegistry` 均已提供稳定错误分类，同时保留 `termination_reason`、缺失工具、错误文本和旧 bool/string 外观。
 - 固定 worker pool 已替代每任务 worker+monitor 结构；scheduler 销毁时取消活动/等待任务并停止 worker。
 - 项目事件已包含 target、unit、cached/compiled、link、state saved 和 target completed 信息；单文件构建阶段仍较粗。
-- project.cpp 已拆为 `project_json` 70 行、`project_model` 234 行、`project_templates` 173 行、`project_state` 190 行、`project_workspace` 51 行、`project_build_plan` 140 行、`project_path_index` 362 行、`project_dependencies` 243 行、`project_compile` 139 行、`project_progress` 66 行、`project_build_task` 69 行、`project_build` 529 行；公共 project.hpp 保持兼容。
+- project.cpp 已拆为 `project_json` 70 行、`project_model` 234 行、`project_templates` 173 行、`project_state` 190 行、`project_workspace` 51 行、`project_build_plan` 140 行、`project_path_index` 357 行、`project_dependencies` 243 行、`project_compile` 182 行、`project_progress` 66 行、`project_build_task` 69 行、`project_build` 529 行；公共 project.hpp 保持兼容。
 - `project_state` 负责 schema v2 状态和原子保存；`project_dependencies` 负责路径集合、唯一文件签名、缓存与稳定性校验；`project_compile` 负责有界并行单元执行；`project_progress` 负责富进度计数与串行回调；`project_build` 保留目标循环、链接和状态编排。
 - `ProcessResult`、`ToolchainInfo` 和 `ToolchainRegistry` 已提供稳定错误分类；旧 bool/string 外观保留用于兼容，内部新流程使用 Status。
 - `project_build.cpp` 已不再包含 GCC 工具/选项、depfile 解析或直接进程调用，只保留目标规划、并行调度、监视/复核、状态提交和事件编排；当前 529 行。
 - CLI 已拆为 dispatcher、command support、toolchain、build/run、project 五个实现文件；最大文件 `build_commands.cpp` 318 行，单一 `commands.cpp` 从 828 行降至 28 行。
-- `crystal_application` 按用例拆为 `workbench_session.cpp` 56 行、`workbench_projects.cpp` 100 行和 `workbench_toolchains.cpp` 422 行。
-- `crystal_platform` 新增 `directory_watcher.cpp` 219 行，Win32 重叠 I/O 细节保持在平台适配层。
+- `crystal_application` 按用例拆为 `workbench_session.cpp` 56 行、`workbench_projects.cpp` 100 行和 `workbench_toolchains.cpp` 410 行。
+- `crystal_platform` 的 `directory_watcher.cpp` 374 行实现 armed 握手、同步 changed 屏障、溢出失败和 Win32 重叠 I/O。

@@ -188,6 +188,10 @@ bool ToolchainRegistry::load_from_file(
                     if (definition.trusted_include_directories.back().empty()) {
                         throw std::runtime_error("invalid UTF-8 trusted include directory");
                     }
+                    if (!definition.trusted_include_directories.back().is_absolute()) {
+                        throw std::runtime_error(
+                            "trusted include directory must be absolute");
+                    }
                 }
             }
             definition.profiles.clear();
@@ -271,6 +275,13 @@ bool ToolchainRegistry::add_or_update(
     if (definition.id.empty() || definition.name.empty() || definition.root.empty()) {
         error = "toolchain id, name and root are required";
         return false;
+    }
+    for (const std::filesystem::path& directory :
+         definition.trusted_include_directories) {
+        if (directory.empty() || !directory.is_absolute()) {
+            error = "trusted include directory must be absolute";
+            return false;
+        }
     }
     if (definition.profiles.empty()) {
         definition.profiles = {

@@ -63,15 +63,21 @@ check_forbidden_include(
 
 foreach(project_file IN ITEMS
     src/workbench/project_build.cpp
+    src/workbench/project_build_plan.cpp
+    src/workbench/project_build_task.cpp
+    src/workbench/project_compile.cpp
+    src/workbench/project_dependencies.cpp
     src/workbench/project_json.cpp
     src/workbench/project_model.cpp
+    src/workbench/project_path_index.cpp
+    src/workbench/project_progress.cpp
     src/workbench/project_state.cpp
     src/workbench/project_templates.cpp
     src/workbench/project_workspace.cpp
 )
     check_forbidden_text(
         "${project_file}"
-        "ar.exe;-static;-shared;-mwindows;-MMD;-MF;ProcessRunner;parse_gcc_diagnostics;parse_gcc_dependency_file"
+        "ar.exe;-static;-shared;-mwindows;-MMD;-MF;ProcessRunner;parse_gcc_diagnostics;parse_gcc_dependency_file;crystal/ide/process.hpp"
     )
 endforeach()
 

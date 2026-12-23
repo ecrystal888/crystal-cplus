@@ -118,6 +118,34 @@ RP_TEST("toolchain") {
     const auto bundled_remove = persisted.remove("bundled-mingw");
     RP_REQUIRE(!bundled_remove.has_value());
     RP_REQUIRE(bundled_remove.error().code == crystal::ide::ErrorCode::conflict);
+    auto relative_trusted = crystal::ide::create_toolchain_definition(
+        "relative-trusted",
+        "Relative Trusted",
+        bundled_root,
+        crystal::ide::ToolchainSource::user);
+    relative_trusted.trusted_include_directories = {"relative/include"};
+    const auto relative_result =
+        persisted.add_or_update(std::move(relative_trusted), false);
+    RP_REQUIRE(!relative_result.has_value());
+    RP_REQUIRE(relative_result.error().code
+               == crystal::ide::ErrorCode::invalid_argument);
+    RP_REQUIRE(persisted.find("relative-trusted") == nullptr);
+
+    const std::filesystem::path relative_registry =
+        registry_directory / "relative-trusted.json";
+    {
+        std::ofstream output(
+            relative_registry, std::ios::binary | std::ios::trunc);
+        output << "{\"schemaVersion\":1,\"defaultToolchain\":\"\",\"toolchains\":["
+                  "{\"id\":\"bad\",\"name\":\"Bad\",\"root\":\""
+               << CRYSTAL_TEST_MINGW_ROOT
+               << "\",\"source\":\"user\",\"enabled\":true,"
+                  "\"trustedIncludeDirectories\":[\"relative/include\"],"
+                  "\"profiles\":[]}]}";
+    }
+    crystal::ide::ToolchainRegistry relative_invalid;
+    RP_REQUIRE(!relative_invalid.load_from_file(relative_registry, rejected_error));
+    RP_REQUIRE(rejected_error.find("absolute") != std::string::npos);
 
     auto illegal_replacement = crystal::ide::create_toolchain_definition(
         "bundled-mingw",

@@ -20,11 +20,11 @@ ADR-0003 采用全项目头文件集合签名，只要任意头文件内容变�
    - 每个源单元只保存排序去重的依赖路径引用，避免共享头文件重复膨胀；
    - 缺少新字段或 `dependenciesTracked=false` 的旧状态触发一次安全重建；
    - 未知更高 schema 被拒绝；状态写入与读取都受 16 MiB 限制。
-3. 项目根计算“路径集合签名”，只散列相对路径与条目类型，不读取内容；仅跳过 `.crystal-build` 与 `.git`。`.crystal-build/path-index.json` 按目录缓存时间戳和直接成员，未变化目录复用记录，变化目录增量重扫；索引损坏、超限或 schema 不符时回退全量扫描。新增/删除/重命名文件或本地同名头文件遮蔽会改变签名并触发保守重建，从而覆盖 `__has_include`、相对 `../` include 和搜索优先级变化；已记录头文件的内容变化仍由唯一文件哈希检测。
+3. 项目根计算“路径集合签名”，只散列相对路径与条目类型，不读取内容；仅跳过 `.crystal-build` 与 `.git`。`.crystal-build/path-index.json` 按目录缓存时间戳和直接成员，未变化目录复用记录，变化目录增量重扫；索引损坏、超限、schema 不符或写入失败时回退全量扫描而不阻断构建。新增/删除/重命名文件或本地同名头文件遮蔽会改变签名并触发保守重建，从而覆盖 `__has_include`、相对 `../` include 和搜索优先级变化；已记录头文件的内容变化仍由唯一文件哈希检测。
 4. 一次构建内使用文件签名缓存，共享头文件只读取一次。Windows 使用 scoped `ReadDirectoryChangesW` watcher 监视构建期项目路径集合，忽略 `.crystal-build`/`.git`，替代各目标前的重复全树扫描；watcher 失败或不可用时回退扫描。编译完成后重新核对源文件、依赖内容与路径集合；编译期间修改使用 `conflict` 失败，不提交成功状态。编译失败单元不写入 `current_units`，避免后续链接陈旧对象。
 5. 项目内用户头文件必须保持 containment。指向项目外的非系统头文件返回 `path_escape`；系统头文件由 `-MMD` 排除，并由工具链身份、版本和 profile 签名约束。
 6. 保留时间戳/大小作为快速比较字段，内容 FNV-1a 哈希负责处理同时间戳、同大小写入。
-7. 目标内脏单元由有界并行池编译：默认 min(4, hardware_concurrency)，显式值限制在 1—64；共享取消链，stdout/stderr/进度回调统一串行化，编译结果按源文件顺序合并且全部单元完成后才链接。单元完成时发布完成数、总数、重建/缓存数和耗时；`TaskScheduler` 将富进度写入 `TaskEvent`，并把最近进度保留到终态事件和 `TaskSnapshot`，旧 `on_event` 保持兼容。项目任务仍由固定 worker pool 驱动。
+7. 目标内脏单元由有界并行池编译：单任务默认 min(4, hardware_concurrency)，显式值限制在 1—16；进程级编译信号量把跨项目任务的活动编译限制为 min(hardware_concurrency, 16)。共享取消链，stdout/stderr/进度回调统一串行化，编译结果按源文件顺序合并且全部单元完成后才链接。单元完成时发布完成数、总数、重建/缓存数和耗时；`TaskScheduler` 将富进度写入 `TaskEvent`，并把最近进度保留到终态事件和 `TaskSnapshot`，旧 `on_event` 保持兼容。项目任务仍由固定 worker pool 驱动。
 
 ## 边界
 

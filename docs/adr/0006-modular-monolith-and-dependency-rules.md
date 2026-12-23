@@ -2,7 +2,7 @@
 
 - 状态：Accepted
 - 日期：2026-12-23
-- 审查基线：Crystal C++ IDE 0.3.1，Git `31e31c2`
+- 审查基线：初始架构基线 Crystal C++ IDE 0.3.1 / `31e31c2`；当前验证基线为 `cd6c375` 后的专家验收收口提交
 
 ## 决策
 
@@ -75,10 +75,10 @@ crystal_workbench (INTERFACE composition facade)
 
 ## 后续阶段
 
-- R1 平台收口已完成；后续只允许 platform adapter 增加 Win32 调用。
-- **R2 文件拆分**：继续拆 project workspace guard、project build executor 与 toolchain JSON store；目标主要实现文件控制在约 300—400 行。
-- **R3 应用层**：继续把项目管理工作流、编译阶段事件和旧 DTO 错误迁移到稳定 ErrorCode/`std::expected<T, Error>`。
-- **R4 表现层**：Qt GUI 只依赖 application contracts；GDB/MI 作为独立 debug adapter 复用进程端口。
+- R1 平台收口已完成；Win32 与平台实现继续只进入 `crystal_platform`。
+- **R2 文件拆分**：workspace guard、path index、dependency、compile/progress 已拆出；后续继续降低 `process.cpp`、`project_build.cpp` 和 registry canonical Status 实现规模。
+- **R3 应用层**：固定池、Run/ProjectBuild、富进度和稳定 Error/Status 已落地；G4 前继续冻结 GUI 专用 contracts 和终态任务历史保留策略。
+- **R4 表现层**：Qt GUI 只依赖 application contracts；GDB/MI 作为独立 debug adapter 复用进程端口。许可证未确认前不启动。
 
 ## 禁止事项
 

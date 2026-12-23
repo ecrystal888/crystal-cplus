@@ -6,6 +6,7 @@
 #include <atomic>
 #include <chrono>
 #include <mutex>
+#include <semaphore>
 #include <system_error>
 #include <thread>
 #include <utility>
@@ -14,7 +15,35 @@ namespace crystal::ide::detail {
 
 namespace {
 
-constexpr std::size_t maximum_parallelism = 64;
+constexpr std::size_t maximum_parallelism = 16;
+
+std::size_t global_compile_budget() {
+    const unsigned int hardware = std::thread::hardware_concurrency();
+    const std::size_t available =
+        hardware == 0 ? 1 : static_cast<std::size_t>(hardware);
+    return std::clamp<std::size_t>(available, 1, maximum_parallelism);
+}
+
+std::counting_semaphore<maximum_parallelism>& global_compile_slots() {
+    static std::counting_semaphore<maximum_parallelism> slots(
+        static_cast<std::ptrdiff_t>(global_compile_budget()));
+    return slots;
+}
+
+class CompileSlotGuard final {
+public:
+    CompileSlotGuard() : slots_(global_compile_slots()) {
+        slots_.acquire();
+    }
+    CompileSlotGuard(const CompileSlotGuard&) = delete;
+    CompileSlotGuard& operator=(const CompileSlotGuard&) = delete;
+    ~CompileSlotGuard() {
+        slots_.release();
+    }
+
+private:
+    std::counting_semaphore<maximum_parallelism>& slots_;
+};
 
 std::size_t effective_parallelism(std::size_t requested) {
     if (requested != 0) {
@@ -98,14 +127,28 @@ std::vector<std::optional<UnitCompileOutcome>> compile_project_units(
                         project_request.on_standard_error(output);
                     }
                 };
-            const auto started = std::filesystem::file_time_type::clock::now();
-            BuildResult result = CompilerService::build(request);
-            verify_source_unchanged(plan, result);
-            const auto finished = std::filesystem::file_time_type::clock::now();
-            const std::uint64_t elapsed = static_cast<std::uint64_t>(
-                std::chrono::duration_cast<std::chrono::milliseconds>(
-                    finished - started)
-                    .count());
+            CompileSlotGuard slot;
+            BuildResult result;
+            std::filesystem::file_time_type compile_started{};
+            std::uint64_t elapsed = 0;
+            const bool cancelled_before_start =
+                request.stop_token.stop_requested()
+                || (request.cancellation && request.cancellation->load());
+            if (cancelled_before_start) {
+                result.error_code = ErrorCode::cancelled;
+                result.error_message = "compiler cancelled";
+                result.process.termination_reason =
+                    ProcessTerminationReason::cancelled;
+            } else {
+                compile_started = std::filesystem::file_time_type::clock::now();
+                result = CompilerService::build(request);
+                verify_source_unchanged(plan, result);
+                const auto finished = std::filesystem::file_time_type::clock::now();
+                elapsed = static_cast<std::uint64_t>(
+                    std::chrono::duration_cast<std::chrono::milliseconds>(
+                        finished - compile_started)
+                        .count());
+            }
             {
                 const std::lock_guard lock(callback_mutex);
                 if (on_unit_completed) {
@@ -114,7 +157,7 @@ std::vector<std::optional<UnitCompileOutcome>> compile_project_units(
             }
             outcomes[index] = UnitCompileOutcome{
                 .result = std::move(result),
-                .compile_started = started,
+                .compile_started = compile_started,
             };
         }
     };

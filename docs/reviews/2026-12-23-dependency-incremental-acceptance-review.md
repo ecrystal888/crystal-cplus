@@ -22,12 +22,13 @@
 | P2 | 项目外非系统头策略未说明 | 明确返回 `path_escape`，新增项目外依赖回归，写入 ADR-0007 |
 | P2 | depfile 对抗输入测试不足 | 覆盖中文/空格路径、续行与转义、缺失规则/源、NUL、非法 UTF-8、2 MiB、131072 token 上限 |
 | P2 | 状态缺少 schema 版本与迁移证据 | `schemaVersion: 2`，旧状态/未知版本拒绝，旧 `dependenciesTracked=false` 触发一次重建 |
-| P3 | 文件规模重新膨胀 | `compiler.cpp` 465 行、`compiler_dependencies.cpp` 164 行、`project_build.cpp` 458 行、`project_dependencies.cpp` 244 行、`project_build_plan.cpp` 111 行 |
+| P3 | 文件规模重新膨胀 | `compiler.cpp` 465 行、`compiler_dependencies.cpp` 164 行、`project_build.cpp` 529 行、`project_dependencies.cpp` 243 行、`project_path_index.cpp` 357 行、`project_build_plan.cpp` 140 行 |
 
 ## 关键实现
 
 - `compiler_dependencies.cpp`：GCC Make depfile 续行、转义、UTF-8、资源和 token 限制。
-- `project_dependencies.cpp`：项目路径集合签名、唯一文件签名缓存、编译窗口与最终稳定性复核。
+- `project_dependencies.cpp`：唯一文件签名缓存、受信任 SDK 解析、编译窗口与最终稳定性复核。
+- `project_path_index.cpp`：目录时间戳/成员持久化、增量路径集合哈希和损坏回退。
 - `project_state.cpp`：schema v2、依赖文件表、单元引用集合、旧格式兼容、有界写入。
 - `project_build.cpp`：只保留目标循环、链接、状态提交和事件编排。
 - `ADR-0007`：记录决策、兼容策略和残余边界；`ADR-0003` 已标注部分被替代。
@@ -36,7 +37,7 @@
 
 - Debug CTest：9/9 通过
 - Release CTest：9/9 通过
-- Release 连续两次清洁构建 SHA-256：`50853F06897035A34AE40BF8D7CE29232DC4BA49A809ECE5E15CBBF804E1969E`
+- Release 连续两次清洁构建 SHA-256：`F247106AC9FEBF5DC3A19A231F7566CB24F7229755E435936566784858BAF1B3`
 - `tests/test_project.cpp`：覆盖共享依赖选择性重建、传递依赖、内容/时间戳/大小冲突、`__has_include`、遮蔽、缺失恢复、旧状态迁移、项目外依赖和状态去重结构。
 - `tests/test_compiler.cpp`：覆盖 depfile 解析成功/失败、资源上限、中文与空格路径、参数覆盖防护。
 - 并行迭代：`project_compile` 有界编译池、`--jobs N`、共享取消、回调串行化和稳定结果合并已通过并发生成警告回归。
@@ -46,18 +47,19 @@
 - 错误模型：ProcessResult 与 ToolchainInfo 已增加稳定错误码并保留旧字段；进程/探测分类回归通过。
 - 注册表合同：ToolchainRegistry 新增 Status 重载，Session 与项目构建改用结构化结果；bool/string 接口保持兼容。
 - 构建期监视：scoped DirectoryChangeWatcher 替代目标间重复全树扫描，忽略构建目录变化，失败时自动回退扫描。
+- watcher 加固：首次读取 armed 握手、同步 changed 屏障、零字节缓冲溢出失败和 armed 初始化回归。
 - 目录代次索引：path-index 按目录时间戳增量重扫并复用未变化成员，损坏索引自动全量回退。
 
 ## 已接受边界
 
 - 新增项目文件会触发保守重建，以换取 `__has_include` 和遮蔽正确性。
 - 系统头文件由 `-MMD` 排除，通过工具链路径、探测版本与 profile 签名约束。
-- 最终复核之后、构建调用返回之前的极短并发修改窗口需由后续文件监视/重试机制消除。
+- 构建使用 armed watcher 与同步 changed 屏障覆盖构建期路径变化；最终复核之后、状态提交之前的极短窗口仍需后续事件代次/原子快照进一步消除。
 
 ## 演进建议
 
-1. 引入项目文件监视或目录代次，减少全项目路径集合扫描和新增文件导致的保守重建。
-2. 按编译单元耗时与依赖图进一步优化并行调度策略。
-3. 为目录索引增加目录代次/文件系统事件版本，降低时间戳精度与快速重命名边界风险。
-4. 为核心构建增加 SDK/目录版本签名和更细粒度的失效范围。
+1. 为目录索引增加 USN/文件系统事件代次，降低时间戳精度和快速重命名边界风险。
+2. 建立跨项目任务共享编译并发额度，并优化基于耗时的调度策略。
+3. 为核心构建增加 SDK/目录版本签名和更细粒度的失效范围。
+4. 冻结 GUI 专用 application contracts 与终态任务历史保留策略。
 5. 核心构建验收完成后，进入受许可证决策约束的 G4B Qt 工作台与 GDB/MI。

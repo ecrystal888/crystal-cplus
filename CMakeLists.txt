@@ -52,7 +52,7 @@ target_include_directories(crystal_toolchain PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/third_party/nlohmann/single_include
 )
 
-# Project model and build orchestration. This is the highest current layer.
+# Project model, dependency tracking, path indexing, and build orchestration.
 add_library(crystal_project STATIC
     src/workbench/project_build.cpp
     src/workbench/project_build_plan.cpp

@@ -14,7 +14,9 @@ Crystal C++ IDE 是依据现有审查报告、PRD 和开发规则建立的 Windo
 - GCC/G++、GDB、GDB Server、Make、WinRes 的能力探测；
 - 确定性 Release 链接和自包含 CLI，安装后不依赖 MinGW 运行库 DLL。
 - 版本化 `project.crystal.json` 项目模型和五种构建模板；
-- 多单元 C/C++ 控制台、GUI、静态库和共享库构建、保守头文件内容签名、增量构建和受控 clean。
+- 多单元 C/C++ 控制台、GUI、静态库和共享库构建；CompilerAdapter `-MMD` 依赖捕获、目录索引/构建期 watcher、有界并行编译、实时进度、受信任 SDK include 根和受控 clean；
+- `WorkbenchSession`/`TaskScheduler`/`RunTask`/`ProjectBuildTask` 统一应用入口，稳定 ErrorCode/Status 合同与固定 worker pool；
+- 规范化 Windows 路径、SourceMap、显式句柄白名单、Job Object 进程树清理和确定性/可复现 Release。
 
 当前仍是核心与 CLI 阶段，不包含 GUI、GDB/MI 会话和自研 C++ 编译器前端。
 
@@ -32,6 +34,9 @@ Crystal C++ IDE 是依据现有审查报告、PRD 和开发规则建立的 Windo
 - [ADR-0004 Unicode SourceMap](docs/adr/0004-source-map-unicode.md)
 - [ADR-0005（Proposed）Qt 与许可证](docs/adr/0005-qt-and-project-license-proposed.md)
 - [ADR-0006 模块化单体与依赖规则](docs/adr/0006-modular-monolith-and-dependency-rules.md)
+- [ADR-0007 依赖感知增量构建](docs/adr/0007-dependency-aware-incremental-build.md)
+- [ADR-0008 受信任外部 Include 根](docs/adr/0008-trusted-external-include-roots.md)
+- [核心依赖增量验收报告](docs/reviews/2026-12-23-dependency-incremental-acceptance-review.md)
 - [架构专家评审与演进记录](docs/reviews/2026-12-23-architecture-evolution-review.md)
 - [G4A 前置验证记录](docs/verification/2026-12-23-crystal-g4a-prerequisites.md)
 - [R1 平台适配层验证](docs/verification/2026-12-23-architecture-r1-platform.md)

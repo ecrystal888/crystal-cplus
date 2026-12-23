@@ -148,6 +148,28 @@ RP_TEST("process") {
 
 #ifdef _WIN32
     const auto watch_stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    const std::filesystem::path ready_watch_directory =
+        std::filesystem::temp_directory_path()
+        / ("crystal-watch-ready-" + std::to_string(watch_stamp));
+    std::filesystem::create_directories(ready_watch_directory);
+    crystal::ide::platform::DirectoryChangeWatcher ready_watcher;
+    std::string ready_watch_error;
+    RP_REQUIRE(ready_watcher.start(ready_watch_directory, ready_watch_error));
+    {
+        std::ofstream armed(ready_watch_directory / "armed.txt");
+        armed << "armed";
+    }
+    const auto ready_deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    while (!ready_watcher.changed()
+           && std::chrono::steady_clock::now() < ready_deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    RP_REQUIRE(ready_watcher.changed());
+    ready_watcher.stop();
+    std::error_code ready_ignored;
+    std::filesystem::remove_all(ready_watch_directory, ready_ignored);
+
     const std::filesystem::path watch_directory =
         std::filesystem::temp_directory_path()
         / ("crystal-watch-probe-" + std::to_string(watch_stamp));
