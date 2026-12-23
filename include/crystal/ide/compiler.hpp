@@ -45,9 +45,42 @@ struct BuildResult {
     std::string error_message{};
 };
 
+enum class LinkOutputKind {
+    executable,
+    gui_executable,
+    shared_library,
+    static_library,
+};
+
+struct LinkRequest {
+    std::filesystem::path toolchain_root{};
+    std::filesystem::path compiler{};
+    LinkOutputKind output_kind{LinkOutputKind::executable};
+    std::filesystem::path working_directory{};
+    std::vector<std::string> object_files{};
+    std::string output_name{};
+    std::shared_ptr<std::atomic_bool> cancellation{};
+    std::stop_token stop_token{};
+    ProcessOutputCallback on_standard_output{};
+    ProcessOutputCallback on_standard_error{};
+    std::uint32_t timeout_milliseconds{120U * 1000U};
+};
+
+struct LinkResult {
+    bool success{false};
+    ProcessResult process{};
+    std::vector<Diagnostic> diagnostics{};
+    std::string error_message{};
+};
+
 class CompilerService final {
 public:
     [[nodiscard]] static BuildResult build(const BuildRequest& request);
+    [[nodiscard]] static std::vector<std::string> target_compile_arguments(
+        const std::vector<std::string>& profile_arguments,
+        const std::vector<std::string>& include_directories,
+        const std::vector<std::string>& definitions);
+    [[nodiscard]] static LinkResult link(const LinkRequest& request);
 };
 
 struct RunRequest {

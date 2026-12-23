@@ -7,10 +7,13 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <vector>
 
 using crystal::ide::BuildConfiguration;
 using crystal::ide::BuildRequest;
 using crystal::ide::CompilerService;
+using crystal::ide::LinkOutputKind;
+using crystal::ide::LinkRequest;
 using crystal::ide::ProgramRunner;
 using crystal::ide::RunRequest;
 
@@ -68,6 +71,102 @@ RP_TEST("compiler") {
     RP_REQUIRE_EQ(run.exit_code, 0);
     RP_REQUIRE(
         run.standard_output.find("hello from compiled program") != std::string::npos);
+
+    const auto planned_arguments = CompilerService::target_compile_arguments(
+        {"-g0"}, {"include", "generated/include"}, {"FEATURE=1", "MODE=test"});
+    const std::vector<std::string> expected_arguments{
+        "-g0",
+        "-I",
+        "include",
+        "-I",
+        "generated/include",
+        "-DFEATURE=1",
+        "-DMODE=test",
+    };
+    RP_REQUIRE(planned_arguments == expected_arguments);
+
+    const std::filesystem::path adapter_directory = directory / "adapter";
+    std::filesystem::create_directories(adapter_directory);
+    write_file(
+        adapter_directory / "adapter_value.hpp",
+        "#pragma once\ninline int adapter_value() { return 7; }\n");
+    const std::filesystem::path adapter_source = adapter_directory / "adapter-main.cpp";
+    write_file(
+        adapter_source,
+        "#include \"adapter_value.hpp\"\n"
+        "int main() { return adapter_value() == 7 ? ADAPTER_EXIT : 1; }\n");
+    const std::filesystem::path adapter_object = adapter_directory / "adapter-main.o";
+    BuildRequest adapter_compile;
+    adapter_compile.source = adapter_source;
+    adapter_compile.output = adapter_object;
+    adapter_compile.compiler = std::filesystem::path(CRYSTAL_TEST_CXX_COMPILER);
+    adapter_compile.compiler_arguments = CompilerService::target_compile_arguments(
+        {"-g0"}, {"."}, {"ADAPTER_EXIT=0"});
+    adapter_compile.use_profile_arguments = true;
+    adapter_compile.compile_only = true;
+    const auto compiled_object = CompilerService::build(adapter_compile);
+    RP_REQUIRE(compiled_object.success);
+
+    LinkRequest executable_link;
+    executable_link.toolchain_root = std::filesystem::path(CRYSTAL_TEST_MINGW_ROOT);
+    executable_link.compiler = std::filesystem::path(CRYSTAL_TEST_CXX_COMPILER);
+    executable_link.output_kind = LinkOutputKind::executable;
+    executable_link.working_directory = adapter_directory;
+    executable_link.object_files = {"adapter-main.o"};
+    executable_link.output_name = "adapter-linked.exe";
+    const auto executable_result = CompilerService::link(executable_link);
+    RP_REQUIRE(executable_result.success);
+    const auto adapter_run = ProgramRunner::run(RunRequest{
+        .executable = adapter_directory / "adapter-linked.exe",
+        .working_directory = adapter_directory,
+    });
+    RP_REQUIRE(adapter_run.started);
+    RP_REQUIRE_EQ(adapter_run.exit_code, 0);
+
+    LinkRequest archive_link = executable_link;
+    archive_link.output_kind = LinkOutputKind::static_library;
+    archive_link.output_name = "libadapter.a";
+    const auto archive_result = CompilerService::link(archive_link);
+    RP_REQUIRE(archive_result.success);
+    RP_REQUIRE(std::filesystem::is_regular_file(adapter_directory / "libadapter.a"));
+
+    const std::filesystem::path gui_source = adapter_directory / "gui.cpp";
+    write_file(
+        gui_source,
+        "#include <windows.h>\n"
+        "int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) { return 0; }\n");
+    adapter_compile.source = gui_source;
+    adapter_compile.output = adapter_directory / "gui.o";
+    adapter_compile.compiler_arguments = CompilerService::target_compile_arguments(
+        {"-g0"}, {}, {});
+    const auto gui_compiled = CompilerService::build(adapter_compile);
+    RP_REQUIRE(gui_compiled.success);
+    LinkRequest gui_link = executable_link;
+    gui_link.output_kind = LinkOutputKind::gui_executable;
+    gui_link.object_files = {"gui.o"};
+    gui_link.output_name = "adapter-gui.exe";
+    const auto gui_result = CompilerService::link(gui_link);
+    RP_REQUIRE(gui_result.success);
+    RP_REQUIRE(std::filesystem::is_regular_file(adapter_directory / "adapter-gui.exe"));
+
+    const std::filesystem::path shared_source = adapter_directory / "shared.cpp";
+    write_file(
+        shared_source,
+        "extern \"C\" int crystal_shared_value() { return 42; }\n");
+    const std::filesystem::path shared_object = adapter_directory / "shared.o";
+    adapter_compile.source = shared_source;
+    adapter_compile.output = shared_object;
+    adapter_compile.compiler_arguments = CompilerService::target_compile_arguments(
+        {"-g0"}, {}, {});
+    const auto shared_compiled = CompilerService::build(adapter_compile);
+    RP_REQUIRE(shared_compiled.success);
+    LinkRequest shared_link = executable_link;
+    shared_link.output_kind = LinkOutputKind::shared_library;
+    shared_link.object_files = {"shared.o"};
+    shared_link.output_name = "crystal-adapter.dll";
+    const auto shared_result = CompilerService::link(shared_link);
+    RP_REQUIRE(shared_result.success);
+    RP_REQUIRE(std::filesystem::is_regular_file(adapter_directory / "crystal-adapter.dll"));
 
     const std::filesystem::path broken_source = directory / "broken.cpp";
     const std::filesystem::path broken_output = directory / "broken.exe";

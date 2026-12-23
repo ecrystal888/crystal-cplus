@@ -2,7 +2,7 @@
 
 - Debug CTest：9/9 通过
 - Release CTest：9/9 通过
-- Release 两次清洁构建 SHA-256：`49008DD64112B4B366FF81BCF442691B6F2CBDB7DFFD991471EDE6819A93ADD5`
+- Release 两次清洁构建 SHA-256：`590881E0DD96B59A4FDD6EB41E81F8949C253FF7F88B798FD02229B74474786F`
 
 ## 新增应用层目标
 
@@ -34,10 +34,17 @@
 - 新应用 API 使用 `Result<T>`/`Status`（`std::expected`）；旧 bool/error_message API 保持兼容。
 - `TaskStatus`、`TaskPhase`、`TaskKind`、`TaskEvent`、`TaskSnapshot` 为 GUI/CLI 共享合同。
 
+## CompilerAdapter 边界
+
+- `CompilerService::target_compile_arguments` 统一生成 profile、`-I` 与 `-D` 参数，项目层只传结构化路径和定义。
+- `CompilerService::link` 统一处理 executable、GUI executable、shared library 和 static library 的链接/归档计划、工具选择、进程执行与 GCC 诊断解析。
+- 架构守卫禁止 project 目标源码出现 `ar.exe`、`-static`、`-shared`、`-mwindows`、`ProcessRunner` 或 `parse_gcc_diagnostics`。
+
 ## 验证
 
 - session 测试覆盖错误 expected、工具链重载与完整注册表变更、无法删除 bundled 工具链、无项目错误、项目打开、当前项目后台构建、任务 ID、状态快照和完成事件。
 - task 测试覆盖 RunTask 成功输出、TaskScheduler 调度、任务类型快照以及运行中取消。
+- compiler 测试覆盖目标编译参数计划，以及 executable、GUI、static library、shared library 四类产物的适配器链接。
 - 全部旧 process/toolchain/compiler/CLI/task/project/architecture 测试保持通过。
 - CLI 的 build、compile-run 和 project build 已迁移到 WorkbenchSession/TaskScheduler；这些命令现在通过任务 ID 等待并读取结果。
 - CLI 的 run 已通过 WorkbenchSession/RunTask 调度，工具链注册表管理已全部通过 WorkbenchSession；外部文本、输出顺序和退出码保持兼容。
@@ -54,5 +61,5 @@
 - project.cpp 已拆为 `project_json` 121 行、`project_model` 233 行、`project_templates` 163 行、`project_state` 192 行、`project_workspace` 40 行、`project_build_task` 69 行、`project_build` 397 行；公共 project.hpp 保持兼容。
 - `project_state` 收口头文件与源文件内容签名、时间戳扫描以及构建状态 JSON 的加载和原子保存；`project_workspace` 负责跨进程构建锁与安全清理解析；`project_build_task` 负责异步任务协议；`project_build` 保留安全目录、编译/链接编排和事件发布。
 - 旧结果 DTO 仍以字符串错误为主，新 API 已提供稳定 ErrorCode，后续逐步迁移。
-- `project_build.cpp` 仍包含单目标编译、链接和状态更新编排，下一轮可继续把 GCC 编译/链接计划迁入 CompilerAdapter。
+- `project_build.cpp` 已不再包含 GCC 工具/选项或直接进程调用，只保留目标循环、增量判定、状态更新和事件编排；当前 383 行。
 - CLI 已拆为 dispatcher、command support、toolchain、build/run、project 五个实现文件；最大文件 `build_commands.cpp` 318 行，单一 `commands.cpp` 从 828 行降至 28 行。

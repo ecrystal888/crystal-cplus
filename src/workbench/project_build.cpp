@@ -211,19 +211,7 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
                     "compiling " + target.name + ":" + source_relative);
             }
 
-            BuildRequest compile;
-            compile.source = source;
-            compile.output = object_path;
-            compile.compiler = *toolchain->probe.gxx;
-            compile.configuration = request.configuration;
-            compile.compiler_arguments = profile.compiler_arguments;
-            compile.use_profile_arguments = true;
-            compile.compile_only = true;
-            compile.cancellation = request.cancellation;
-            compile.stop_token = request.stop_token;
-            compile.on_standard_output = request.on_standard_output;
-            compile.on_standard_error = request.on_standard_error;
-            compile.timeout_milliseconds = request.timeout_milliseconds;
+            std::vector<std::string> include_arguments;
             for (const std::string& include : target.include_directories) {
                 const std::filesystem::path include_path =
                     project.resolve_project_path(include, path_error);
@@ -234,15 +222,28 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
                         "unsupported include directory encoding: " + include;
                     break;
                 }
-                compile.compiler_arguments.emplace_back("-I");
-                compile.compiler_arguments.push_back(relative.generic_string());
+                include_arguments.push_back(relative.generic_string());
             }
             if (!target_result.error_message.empty()) {
                 break;
             }
-            for (const std::string& definition : target.definitions) {
-                compile.compiler_arguments.push_back("-D" + definition);
-            }
+
+            BuildRequest compile;
+            compile.source = source;
+            compile.output = object_path;
+            compile.compiler = *toolchain->probe.gxx;
+            compile.configuration = request.configuration;
+            compile.compiler_arguments = CompilerService::target_compile_arguments(
+                profile.compiler_arguments,
+                include_arguments,
+                target.definitions);
+            compile.use_profile_arguments = true;
+            compile.compile_only = true;
+            compile.cancellation = request.cancellation;
+            compile.stop_token = request.stop_token;
+            compile.on_standard_output = request.on_standard_output;
+            compile.on_standard_error = request.on_standard_error;
+            compile.timeout_milliseconds = request.timeout_milliseconds;
             const BuildResult compiled = CompilerService::build(compile);
             target_result.standard_output.append(compiled.process.standard_output);
             target_result.standard_error.append(compiled.process.standard_error);
@@ -284,57 +285,41 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
                     TaskPhase::linking,
                     "linking target " + target.name);
             }
-            ProcessRequest link;
-            if (target.type == ProjectTargetType::static_library) {
-                const std::filesystem::path ar = toolchain->root / "bin" / "ar.exe";
-                if (!std::filesystem::is_regular_file(ar)) {
-                    target_result.error_message = "toolchain ar.exe is missing";
-                } else {
-                    link.executable = ar;
-                    link.arguments = {"rcsD", output_name};
-                    link.arguments.insert(
-                        link.arguments.end(), object_names.begin(), object_names.end());
-                }
-            } else {
-                link.executable = *toolchain->probe.gxx;
-                link.arguments.emplace_back("-static");
-                link.arguments.emplace_back("-static-libgcc");
-                link.arguments.emplace_back("-static-libstdc++");
-                if (target.type == ProjectTargetType::gui_executable) {
-                    link.arguments.emplace_back("-mwindows");
-                } else if (target.type == ProjectTargetType::shared_library) {
-                    link.arguments.emplace_back("-shared");
-                }
-                link.arguments.insert(
-                    link.arguments.end(), object_names.begin(), object_names.end());
-                link.arguments.emplace_back("-o");
-                link.arguments.push_back(output_name);
-            }
-            if (!target_result.error_message.empty()) {
-                all_success = false;
-                result.targets.push_back(std::move(target_result));
-                continue;
+            LinkRequest link;
+            link.toolchain_root = toolchain->root;
+            link.compiler = *toolchain->probe.gxx;
+            switch (target.type) {
+            case ProjectTargetType::executable:
+                link.output_kind = LinkOutputKind::executable;
+                break;
+            case ProjectTargetType::gui_executable:
+                link.output_kind = LinkOutputKind::gui_executable;
+                break;
+            case ProjectTargetType::static_library:
+                link.output_kind = LinkOutputKind::static_library;
+                break;
+            case ProjectTargetType::shared_library:
+                link.output_kind = LinkOutputKind::shared_library;
+                break;
             }
             link.working_directory = target_directory;
+            link.object_files = object_names;
+            link.output_name = output_name;
             link.cancellation = request.cancellation;
             link.stop_token = request.stop_token;
             link.on_standard_output = request.on_standard_output;
             link.on_standard_error = request.on_standard_error;
             link.timeout_milliseconds = request.timeout_milliseconds;
-            const ProcessResult linked = ProcessRunner::run(link);
-            target_result.standard_output.append(linked.standard_output);
-            target_result.standard_error.append(linked.standard_error);
-            const std::string link_output =
-                linked.standard_error + "\n" + linked.standard_output;
-            const auto link_diagnostics = parse_gcc_diagnostics(link_output);
+            const LinkResult linked = CompilerService::link(link);
+            target_result.standard_output.append(linked.process.standard_output);
+            target_result.standard_error.append(linked.process.standard_error);
             target_result.diagnostics.insert(
                 target_result.diagnostics.end(),
-                link_diagnostics.begin(), link_diagnostics.end());
-            if (!linked.started || linked.timed_out
-                || linked.termination_reason != ProcessTerminationReason::exited
-                || linked.exit_code != 0 || !std::filesystem::is_regular_file(output_path)) {
-                target_result.error_message =
-                    linked.error_message.empty() ? "target link failed" : linked.error_message;
+                linked.diagnostics.begin(), linked.diagnostics.end());
+            if (!linked.success) {
+                target_result.error_message = linked.error_message.empty()
+                                                ? "target link failed"
+                                                : linked.error_message;
                 all_success = false;
             } else {
                 if (request.on_event) {

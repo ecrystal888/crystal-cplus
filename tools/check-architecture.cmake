@@ -30,6 +30,16 @@ function(check_forbidden_include file patterns)
     endforeach()
 endfunction()
 
+function(check_forbidden_text file patterns)
+    file(READ "${CRYSTAL_SOURCE_ROOT}/${file}" source_text)
+    foreach(pattern IN LISTS patterns)
+        string(FIND "${source_text}" "${pattern}" position)
+        if(NOT position EQUAL -1)
+            message(FATAL_ERROR "Forbidden compiler-specific text ${pattern} in ${file}")
+        endif()
+    endforeach()
+endfunction()
+
 check_forbidden_include(
     "src/workbench/process.cpp"
     "crystal/ide/compiler.hpp;crystal/ide/toolchain.hpp;crystal/ide/project.hpp"
@@ -50,6 +60,20 @@ check_forbidden_include(
     "src/workbench/compiler_tasks.cpp"
     "crystal/ide/toolchain.hpp;crystal/ide/project.hpp"
 )
+
+foreach(project_file IN ITEMS
+    src/workbench/project_build.cpp
+    src/workbench/project_json.cpp
+    src/workbench/project_model.cpp
+    src/workbench/project_state.cpp
+    src/workbench/project_templates.cpp
+    src/workbench/project_workspace.cpp
+)
+    check_forbidden_text(
+        "${project_file}"
+        "ar.exe;-static;-shared;-mwindows;ProcessRunner;parse_gcc_diagnostics"
+    )
+endforeach()
 
 foreach(portable_file IN ITEMS
     src/workbench/diagnostics.cpp
