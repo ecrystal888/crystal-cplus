@@ -42,6 +42,7 @@ $latest['cmake'] = Get-LatestGitHubTag 'Kitware/CMake'
 $latest['ninja'] = Get-LatestGitHubTag 'ninja-build/ninja'
 $latest['git-for-windows'] = Normalize-GitForWindows (Get-LatestGitHubTag 'git-for-windows/git')
 $latest['github-mcp-server'] = Get-LatestGitHubTag 'github/github-mcp-server'
+$latest['github-cli'] = Get-LatestGitHubTag 'cli/cli'
 
 $rows = foreach ($component in $componentData.components) {
     if (-not $latest.ContainsKey($component.name)) {

@@ -25,6 +25,7 @@ $prepend = @(
     (Join-Path $redpandaCmake 'bin'),
     $redpandaNinja,
     (Join-Path $redpandaMingw 'bin'),
+    'O:\environment\gh\bin',
     'O:\environment\git\cmd'
 )
 $env:PATH = (($prepend -join ';') + ';' + $env:PATH)

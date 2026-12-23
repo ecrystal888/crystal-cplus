@@ -8,6 +8,7 @@
 - CMake 4.5.2：`O:\environment\cmake`
 - Ninja 1.13.2：`O:\environment\ninja`
 - Git 2.56.1.windows.2：`O:\environment\git`
+- GitHub CLI 2.108.0：`O:\environment\gh`
 
 这些版本、官方来源和内容哈希记录在 `config/components.lock.json`。
 
