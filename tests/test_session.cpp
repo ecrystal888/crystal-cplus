@@ -269,10 +269,85 @@ RP_TEST("session") {
     RP_REQUIRE_EQ(bounded_snapshots.size(), std::size_t{2});
     RP_REQUIRE(bounded_snapshots[0].status == TaskStatus::running);
     RP_REQUIRE(bounded_snapshots[1].status == TaskStatus::pending);
+    RP_REQUIRE_EQ(bounded.prune_finished(0), std::size_t{0});
+    RP_REQUIRE_EQ(bounded.tasks().size(), std::size_t{2});
     RP_REQUIRE(bounded.cancel(second_slow.id));
     RP_REQUIRE(bounded.cancel(first_slow.id));
     RP_REQUIRE(bounded.wait(first_slow.id) == TaskStatus::cancelled);
     RP_REQUIRE(bounded.wait(second_slow.id) == TaskStatus::cancelled);
+
+    TaskScheduler retained(1, 2, 3);
+    std::vector<crystal::ide::TaskSubmission<crystal::ide::RunTask>> submissions;
+    for (int index = 0; index < 5; ++index) {
+        const auto submission = retained.schedule_run(
+            crystal::ide::RunRequest{
+                .executable = std::filesystem::path(CRYSTAL_TEST_CMAKE),
+                .arguments = {"-E", "echo", "task-history"},
+                .timeout_milliseconds = 10U * 1000U,
+            },
+            "history-" + std::to_string(index));
+        RP_REQUIRE(retained.wait(submission.id) == TaskStatus::succeeded);
+        const auto retained_step_snapshots = retained.tasks();
+        const std::size_t expected_history = std::min(
+            static_cast<std::size_t>(index) + 1U, std::size_t{2});
+        RP_REQUIRE_EQ(retained_step_snapshots.size(), expected_history);
+        RP_REQUIRE(retained_step_snapshots.back().id == submission.id);
+        RP_REQUIRE(retained_step_snapshots.back().status == TaskStatus::succeeded);
+        submissions.push_back(submission);
+    }
+    const auto retained_snapshots = retained.tasks();
+    RP_REQUIRE_EQ(retained_snapshots.size(), std::size_t{2});
+    RP_REQUIRE(retained_snapshots[0].id == submissions[3].id);
+    RP_REQUIRE(retained_snapshots[1].id == submissions[4].id);
+    RP_REQUIRE(submissions[0].task->result().has_value());
+    RP_REQUIRE_EQ(retained.dropped_events(), std::uint64_t{7});
+    const auto retained_events = retained.drain_events();
+    RP_REQUIRE_EQ(retained_events.size(), std::size_t{3});
+    RP_REQUIRE(retained_events[0].task_id == submissions[3].id);
+    RP_REQUIRE(retained_events[0].phase == crystal::ide::TaskPhase::completed);
+    RP_REQUIRE(retained_events[1].task_id == submissions[4].id);
+    RP_REQUIRE(retained_events[1].phase == crystal::ide::TaskPhase::running);
+    RP_REQUIRE(retained_events[2].task_id == submissions[4].id);
+    RP_REQUIRE(retained_events[2].phase == crystal::ide::TaskPhase::completed);
+    RP_REQUIRE(retained.drain_events().empty());
+    RP_REQUIRE_EQ(retained.dropped_events(), std::uint64_t{7});
+    RP_REQUIRE_EQ(retained.prune_finished(1), std::size_t{1});
+    const auto pruned_once = retained.tasks();
+    RP_REQUIRE_EQ(pruned_once.size(), std::size_t{1});
+    RP_REQUIRE(pruned_once[0].id == submissions[4].id);
+    RP_REQUIRE_EQ(retained.prune_finished(0), std::size_t{1});
+    RP_REQUIRE(retained.tasks().empty());
+    RP_REQUIRE(retained.wait(submissions[0].id) == TaskStatus::failed);
+    RP_REQUIRE(!retained.cancel(submissions[0].id));
+
+    TaskScheduler minimums(1, 0, 0);
+    const auto minimum_first = minimums.schedule_run(
+        crystal::ide::RunRequest{
+            .executable = std::filesystem::path(CRYSTAL_TEST_CMAKE),
+            .arguments = {"-E", "echo", "task-minimum-first"},
+            .timeout_milliseconds = 10U * 1000U,
+        },
+        "minimum-first");
+    RP_REQUIRE(minimums.wait(minimum_first.id) == TaskStatus::succeeded);
+    RP_REQUIRE_EQ(minimums.tasks().size(), std::size_t{1});
+    RP_REQUIRE_EQ(minimums.dropped_events(), std::uint64_t{1});
+    const auto minimum_events = minimums.drain_events();
+    RP_REQUIRE_EQ(minimum_events.size(), std::size_t{1});
+    RP_REQUIRE(minimum_events[0].task_id == minimum_first.id);
+    RP_REQUIRE(minimum_events[0].phase == crystal::ide::TaskPhase::completed);
+    const auto minimum_second = minimums.schedule_run(
+        crystal::ide::RunRequest{
+            .executable = std::filesystem::path(CRYSTAL_TEST_CMAKE),
+            .arguments = {"-E", "echo", "task-minimum-second"},
+            .timeout_milliseconds = 10U * 1000U,
+        },
+        "minimum-second");
+    RP_REQUIRE(minimums.wait(minimum_second.id) == TaskStatus::succeeded);
+    const auto minimum_snapshots = minimums.tasks();
+    RP_REQUIRE_EQ(minimum_snapshots.size(), std::size_t{1});
+    RP_REQUIRE(minimum_snapshots[0].id == minimum_second.id);
+    RP_REQUIRE_EQ(minimums.dropped_events(), std::uint64_t{2});
+    RP_REQUIRE_EQ(minimums.drain_events().size(), std::size_t{1});
 
     std::error_code ignored;
     std::filesystem::remove_all(root, ignored);

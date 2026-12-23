@@ -20,6 +20,7 @@ public:
     [[nodiscard]] virtual TaskStatus status() const = 0;
     virtual void cancel() = 0;
     [[nodiscard]] virtual TaskStatus wait() = 0;
+    virtual void signal_completed() noexcept = 0;
     [[nodiscard]] virtual TaskKind kind() const noexcept = 0;
     [[nodiscard]] virtual const std::string& label() const noexcept = 0;
 };
@@ -34,7 +35,16 @@ public:
     void cancel() override { task_->cancel(); }
     [[nodiscard]] TaskStatus wait() override {
         static_cast<void>(task_->wait_scheduled());
+        std::unique_lock lock(completion_mutex_);
+        completion_condition_.wait(lock, [this]() { return completed_; });
         return task_->status();
+    }
+    void signal_completed() noexcept override {
+        {
+            const std::lock_guard lock(completion_mutex_);
+            completed_ = true;
+        }
+        completion_condition_.notify_all();
     }
     [[nodiscard]] TaskKind kind() const noexcept override { return kind_; }
     [[nodiscard]] const std::string& label() const noexcept override { return label_; }
@@ -43,6 +53,9 @@ private:
     std::shared_ptr<Task> task_;
     TaskKind kind_;
     std::string label_;
+    std::mutex completion_mutex_;
+    std::condition_variable completion_condition_;
+    bool completed_{false};
 };
 
 }  // namespace
@@ -50,7 +63,12 @@ private:
 struct TaskScheduler::State {
     using Work = std::function<void()>;
 
-    explicit State(std::size_t worker_count) {
+    State(
+        std::size_t worker_count,
+        std::size_t history_limit_value,
+        std::size_t event_queue_limit_value)
+        : history_limit(std::max<std::size_t>(1, history_limit_value)),
+          event_queue_limit(std::max<std::size_t>(1, event_queue_limit_value)) {
         workers.reserve(worker_count);
         for (std::size_t index = 0; index < worker_count; ++index) {
             workers.emplace_back([this](std::stop_token token) { worker_loop(token); });
@@ -100,19 +118,52 @@ struct TaskScheduler::State {
     mutable std::mutex mutex;
     std::condition_variable condition;
     std::map<TaskId, std::shared_ptr<TaskEntryBase>> entries;
-    std::vector<TaskEvent> events;
+    std::deque<TaskEvent> events;
     std::map<TaskId, TaskEvent> progress_events;
     std::deque<Work> queue;
     std::vector<std::jthread> workers;
     TaskId next_id{1};
+    std::size_t history_limit{256};
+    std::size_t event_queue_limit{4096};
+    std::uint64_t dropped_events{0};
     bool stopping{false};
 };
 
 namespace {
 
-void publish(const std::shared_ptr<TaskScheduler::State>& state, TaskEvent event) {
-    const std::lock_guard lock(state->mutex);
-    state->events.push_back(std::move(event));
+[[nodiscard]] bool terminal_status(TaskStatus status) noexcept {
+    return status == TaskStatus::succeeded || status == TaskStatus::failed
+        || status == TaskStatus::cancelled;
+}
+
+void append_event_locked(
+    TaskScheduler::State& state,
+    TaskEvent event) {
+    state.events.push_back(std::move(event));
+    while (state.events.size() > state.event_queue_limit) {
+        state.events.pop_front();
+        ++state.dropped_events;
+    }
+}
+
+std::size_t prune_finished_locked(
+    TaskScheduler::State& state,
+    std::size_t keep_recent) {
+    std::vector<TaskId> finished;
+    for (const auto& [id, entry] : state.entries) {
+        if (terminal_status(entry->status())) {
+            finished.push_back(id);
+        }
+    }
+    if (finished.size() <= keep_recent) {
+        return 0;
+    }
+    const std::size_t remove_count = finished.size() - keep_recent;
+    for (std::size_t index = 0; index < remove_count; ++index) {
+        state.entries.erase(finished[index]);
+        state.progress_events.erase(finished[index]);
+    }
+    return remove_count;
 }
 
 void publish_progress(
@@ -120,23 +171,27 @@ void publish_progress(
     TaskEvent event) {
     const std::lock_guard lock(state->mutex);
     state->progress_events[event.task_id] = event;
-    state->events.push_back(std::move(event));
+    append_event_locked(*state, std::move(event));
 }
 
 template <typename Task>
 void enqueue_task(
     const std::shared_ptr<TaskScheduler::State>& state,
     const std::shared_ptr<Task>& task,
+    const std::shared_ptr<TaskEntryBase>& entry,
     TaskId id,
     std::string label,
     TaskPhase running_phase) {
-    state->submit([state, task, id, label = std::move(label), running_phase]() mutable {
-        publish(state, TaskEvent{
-            .task_id = id,
-            .phase = running_phase,
-            .status = TaskStatus::running,
-            .message = label,
-        });
+    state->submit([state, task, entry, id, label = std::move(label), running_phase]() mutable {
+        {
+            const std::lock_guard lock(state->mutex);
+            append_event_locked(*state, TaskEvent{
+                .task_id = id,
+                .phase = running_phase,
+                .status = TaskStatus::running,
+                .message = label,
+            });
+        }
         task->execute_inline();
         TaskEvent completed{
             .task_id = id,
@@ -155,14 +210,19 @@ void enqueue_task(
                 completed.elapsed_milliseconds =
                     progress->second.elapsed_milliseconds;
             }
+            append_event_locked(*state, std::move(completed));
+            static_cast<void>(prune_finished_locked(*state, state->history_limit));
         }
-        publish(state, std::move(completed));
+        entry->signal_completed();
     });
 }
 
 }  // namespace
 
-TaskScheduler::TaskScheduler(std::size_t max_concurrent)
+TaskScheduler::TaskScheduler(
+    std::size_t max_concurrent,
+    std::size_t history_limit,
+    std::size_t event_queue_limit)
     : state_(std::make_shared<State>(
           std::max<std::size_t>(
               max_concurrent == 0
@@ -171,20 +231,24 @@ TaskScheduler::TaskScheduler(std::size_t max_concurrent)
                         static_cast<std::size_t>(std::max(
                             1U, std::thread::hardware_concurrency())))
                   : max_concurrent,
-              1))) {}
+              1),
+          history_limit,
+          event_queue_limit)) {}
 
 TaskSubmission<BuildTask> TaskScheduler::schedule_build(
     BuildRequest request,
     std::string label) {
     auto task = std::make_shared<BuildTask>(std::move(request));
+    std::shared_ptr<TaskEntryBase> entry;
     TaskId id = 0;
     {
         const std::lock_guard lock(state_->mutex);
         id = state_->next_id++;
-        state_->entries[id] = std::make_shared<TaskEntry<BuildTask>>(
+        entry = std::make_shared<TaskEntry<BuildTask>>(
             task, TaskKind::build, label);
+        state_->entries[id] = entry;
     }
-    enqueue_task(state_, task, id, std::move(label), TaskPhase::compiling);
+    enqueue_task(state_, task, entry, id, std::move(label), TaskPhase::compiling);
     return {id, std::move(task)};
 }
 
@@ -192,14 +256,16 @@ TaskSubmission<CompileAndRunTask> TaskScheduler::schedule_compile_and_run(
     CompileAndRunRequest request,
     std::string label) {
     auto task = std::make_shared<CompileAndRunTask>(std::move(request));
+    std::shared_ptr<TaskEntryBase> entry;
     TaskId id = 0;
     {
         const std::lock_guard lock(state_->mutex);
         id = state_->next_id++;
-        state_->entries[id] = std::make_shared<TaskEntry<CompileAndRunTask>>(
+        entry = std::make_shared<TaskEntry<CompileAndRunTask>>(
             task, TaskKind::compile_and_run, label);
+        state_->entries[id] = entry;
     }
-    enqueue_task(state_, task, id, std::move(label), TaskPhase::compiling);
+    enqueue_task(state_, task, entry, id, std::move(label), TaskPhase::compiling);
     return {id, std::move(task)};
 }
 
@@ -239,12 +305,14 @@ TaskSubmission<ProjectBuildTask> TaskScheduler::schedule_project_build(
             }
         };
     auto task = std::make_shared<ProjectBuildTask>(std::move(request));
+    std::shared_ptr<TaskEntryBase> entry;
     {
         const std::lock_guard lock(state_->mutex);
-        state_->entries[id] = std::make_shared<TaskEntry<ProjectBuildTask>>(
+        entry = std::make_shared<TaskEntry<ProjectBuildTask>>(
             task, TaskKind::project_build, label);
+        state_->entries[id] = entry;
     }
-    enqueue_task(state_, task, id, std::move(label), TaskPhase::preparing);
+    enqueue_task(state_, task, entry, id, std::move(label), TaskPhase::preparing);
     return {id, std::move(task)};
 }
 
@@ -252,14 +320,16 @@ TaskSubmission<RunTask> TaskScheduler::schedule_run(
     RunRequest request,
     std::string label) {
     auto task = std::make_shared<RunTask>(std::move(request));
+    std::shared_ptr<TaskEntryBase> entry;
     TaskId id = 0;
     {
         const std::lock_guard lock(state_->mutex);
         id = state_->next_id++;
-        state_->entries[id] = std::make_shared<TaskEntry<RunTask>>(
+        entry = std::make_shared<TaskEntry<RunTask>>(
             task, TaskKind::run, label);
+        state_->entries[id] = entry;
     }
-    enqueue_task(state_, task, id, std::move(label), TaskPhase::running);
+    enqueue_task(state_, task, entry, id, std::move(label), TaskPhase::running);
     return {id, std::move(task)};
 }
 
@@ -316,9 +386,23 @@ std::vector<TaskSnapshot> TaskScheduler::tasks() const {
 
 std::vector<TaskEvent> TaskScheduler::drain_events() {
     const std::lock_guard lock(state_->mutex);
-    std::vector<TaskEvent> events = std::move(state_->events);
+    std::vector<TaskEvent> events;
+    events.reserve(state_->events.size());
+    for (auto& event : state_->events) {
+        events.push_back(std::move(event));
+    }
     state_->events.clear();
     return events;
+}
+
+std::size_t TaskScheduler::prune_finished(std::size_t keep_recent) {
+    const std::lock_guard lock(state_->mutex);
+    return prune_finished_locked(*state_, keep_recent);
+}
+
+std::uint64_t TaskScheduler::dropped_events() const {
+    const std::lock_guard lock(state_->mutex);
+    return state_->dropped_events;
 }
 
 }  // namespace crystal::ide

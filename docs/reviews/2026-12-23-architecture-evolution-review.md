@@ -161,3 +161,5 @@ R2 适配器文件拆补充：CompilerAdapter 的目标参数与链接实现独�
 目录代次索引推进：新增 project_path_index，按目录时间戳和直接成员持久化 `.crystal-build/path-index.json`，未变化目录复用、变化目录增量重扫；损坏索引自动回退并重写。Debug/Release 9/9，Release 两次清洁构建 SHA-256 均为 `50853F06897035A34AE40BF8D7CE29232DC4BA49A809ECE5E15CBBF804E1969E`。
 
 注册表原生 Status 收口：ToolchainRegistry 的 load/save/增删改/启停/选择/重探测核心直接返回 Status，删除英文消息反推；旧 bool/string 方法仅转换 Status 错误消息。Debug/Release 9/9，Release 两次清洁构建 SHA-256 均为 `080895E38C5FAAC5CC09F1CCE5F7FCB1FCBFBC8F0A530F87172E0153AAE93465`。
+
+R3 有界任务历史推进：TaskScheduler 增加可配置终态历史上限（默认 256，最小 1）和未拉取事件队列上限（默认 4096，最小 1），完成时自动裁剪最旧终态任务及进度，支持显式 `prune_finished()` 与 `dropped_events()` 累计计数；事件缓冲改为 deque，满队列丢弃最旧事件为摊还 O(1)；`wait()` 增加完成事件发布和自动裁剪屏障。Debug/Release 9/9，Release 两次清洁构建 SHA-256 均为 `EE7F7CB409AAFF50A40D26CC24B4C9E4A1662553DCB2CF04678A9D57FFEA1C5F`。

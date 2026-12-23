@@ -15,7 +15,7 @@ Crystal C++ IDE 是依据现有审查报告、PRD 和开发规则建立的 Windo
 - 确定性 Release 链接和自包含 CLI，安装后不依赖 MinGW 运行库 DLL。
 - 版本化 `project.crystal.json` 项目模型和五种构建模板；
 - 多单元 C/C++ 控制台、GUI、静态库和共享库构建；CompilerAdapter `-MMD` 依赖捕获、目录索引/构建期 watcher、有界并行编译、实时进度、受信任 SDK include 根和受控 clean；
-- `WorkbenchSession`/`TaskScheduler`/`RunTask`/`ProjectBuildTask` 统一应用入口，稳定 ErrorCode/Status 合同与固定 worker pool；
+- `WorkbenchSession`/`TaskScheduler`/`RunTask`/`ProjectBuildTask` 统一应用入口，稳定 ErrorCode/Status 合同、固定 worker pool 与有界任务历史/事件队列；
 - 规范化 Windows 路径、SourceMap、显式句柄白名单、Job Object 进程树清理和确定性/可复现 Release。
 
 当前仍是核心与 CLI 阶段，不包含 GUI、GDB/MI 会话和自研 C++ 编译器前端。

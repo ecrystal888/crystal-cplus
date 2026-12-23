@@ -51,6 +51,7 @@ crystal_workbench (INTERFACE composition facade)
 - CLI 的 build、compile-run、project build 已通过 WorkbenchSession 调度；工具链 profile 解析已从展示层移入 Session。
 - TaskScheduler 已使用有界并发队列，默认上限 min(4, hardware_concurrency)，可显式配置。
 - TaskScheduler 已升级为固定 worker pool；wait_scheduled 与直接 start/wait 分离，排队任务不会抢跑创建线程。
+- TaskScheduler 终态历史默认保留最近 256 个 TaskSnapshot/进度记录，未拉取事件队列默认上限 4096，两者最小为 1；任务完成时按 TaskId 自动裁剪最旧终态任务并清理进度，支持显式 `prune_finished()`。事件队列满时以摊还 O(1) 丢弃最旧项并由 `dropped_events()` 累计计数；`wait()` 等待任务终态、完成事件发布和自动裁剪完成。
 - ProjectBuildService 通过 TaskPhase 事件报告准备、目标、单元编译/缓存、链接、状态保存和目标完成；Scheduler 自动注入 TaskId。
 - `project.cpp` 已拆为 JSON storage、ProjectModel、ProjectTemplates 和 ProjectBuild 四个实现文件，公共 API 不变。
 - `project_state` 收口 schema v2 状态与原子保存；`project_dependencies` 负责项目路径集合、唯一文件签名、构建内缓存与稳定性复核；`project_build_plan` 负责输出名、profile、目标签名和 include 参数计划。
@@ -77,8 +78,8 @@ crystal_workbench (INTERFACE composition facade)
 
 - R1 平台收口已完成；Win32 与平台实现继续只进入 `crystal_platform`。
 - **R2 文件拆分**：workspace guard、path index、dependency、compile/progress 已拆出；后续继续降低 `process.cpp`、`project_build.cpp` 和 registry canonical Status 实现规模。
-- **R3 应用层**：固定池、Run/ProjectBuild、富进度和稳定 Error/Status 已落地；G4 前继续冻结 GUI 专用 contracts 和终态任务历史保留策略。
-- **R4 表现层**：Qt GUI 只依赖 application contracts；GDB/MI 作为独立 debug adapter 复用进程端口。许可证未确认前不启动。
+- **R3 应用层**：固定池、Run/ProjectBuild、富进度、稳定 Error/Status 和有界任务历史/事件队列已落地；G4 前继续冻结 GUI 专用 contracts。
+- **R4 表现层**：Qt GUI 只依赖 application contracts；GDB/MI 作为独立 debug adapter 复用进程端口。许可证与 Qt 集成约束见 ADR-0005。
 
 ## 禁止事项
 
