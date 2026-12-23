@@ -141,7 +141,7 @@ third_party/           有明确许可证和来源的第三方代码
 
 ## 10. GitHub 与 MCP 规则
 
-- 当前 GitHub MCP 为 `github`，官方服务端位于 `O:\environment\github-mcp-server`，授权由本地服务端 OAuth 处理。令牌只保留在进程内存，不得写入仓库、命令历史、日志或对话。
+- GitHub MCP 同时配置两种传输并优先使用 HTTP：`github` 是官方远程 Streamable HTTP `https://api.githubcopilot.com/mcp/`，通过 `GITHUB_PERSONAL_ACCESS_TOKEN` 提供 Bearer Token；`github-stdio` 是位于 `O:\environment\github-mcp-server` 的官方本地 stdio 服务端，由本地服务端执行 OAuth，用于 HTTP 未授权时回退。优先选择已授权的 `github` HTTP 工具；HTTP 不可用时再使用 `github-stdio`，并明确报告当前传输方式。令牌不得写入仓库、命令历史、日志或对话；stdio OAuth 令牌只保留在进程内存。
 - 查询仓库、分支、Issue、PR、Actions、安扫和文件只读操作可以直接执行，以减少上下文收集成本。
 - 创建或修改 Issue、PR、评论、标签、分支、提交、文件、Release、Secret、Actions、规则集、包和组织设置属于外部写入。除非用户在当前任务中明确授权，否则先完成本地改动与验证，再请求最终确认或用草稿展示结果。
 - 合并、关闭 Issue/PR、删除分支/仓库、改权限、发布 Release、触发部署或耗资源工作流必须获得针对该对象和动作的明确授权，不能从“修复这个问题”推导。
