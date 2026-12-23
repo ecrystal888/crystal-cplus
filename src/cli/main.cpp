@@ -821,6 +821,14 @@ int command_project(const std::vector<std::wstring>& arguments) {
         for (const auto& diagnostic : target.diagnostics) {
             write_stdout(crystal::ide::format_diagnostic(diagnostic) + "\n");
         }
+        if (target.diagnostics.empty()) {
+            if (!target.standard_output.empty()) {
+                write_stdout(target.standard_output);
+            }
+            if (!target.standard_error.empty()) {
+                write_stderr(target.standard_error);
+            }
+        }
         if (target.success) {
             write_stdout(
                 target.target_name + " | rebuilt "

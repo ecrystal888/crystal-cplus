@@ -75,6 +75,8 @@ struct TargetBuildResult {
     std::vector<std::string> rebuilt_units;
     std::vector<std::string> skipped_units;
     std::vector<Diagnostic> diagnostics;
+    std::string standard_output;
+    std::string standard_error;
     std::string error_message;
 };
 

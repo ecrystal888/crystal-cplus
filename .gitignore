@@ -3,6 +3,8 @@
 /.downloads/
 /.review/
 /out/
+/.crystal-build/
+/.crystal-build.lock
 *.log
 *.tmp
 compile_commands.json

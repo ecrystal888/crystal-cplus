@@ -104,6 +104,100 @@ bool validate_relative_path(const std::string& value, std::string& error) {
     return true;
 }
 
+bool validate_contained_path(
+    const std::filesystem::path& root,
+    const std::filesystem::path& candidate,
+    std::string& error) {
+    const std::filesystem::path relative = candidate.lexically_relative(root);
+    if (relative.empty() && candidate.lexically_normal() != root.lexically_normal()) {
+        error = "path is outside the project root: " + path_utf8(candidate);
+        return false;
+    }
+    std::filesystem::path current = root;
+    for (const auto& component : relative) {
+        if (component == "..") {
+            error = "path escapes the project root: " + path_utf8(candidate);
+            return false;
+        }
+        if (component == ".") {
+            continue;
+        }
+        current /= component;
+#ifdef _WIN32
+        const DWORD attributes = GetFileAttributesW(current.c_str());
+        if (attributes == INVALID_FILE_ATTRIBUTES) {
+            const DWORD attribute_error = GetLastError();
+            if (attribute_error == ERROR_FILE_NOT_FOUND
+                || attribute_error == ERROR_PATH_NOT_FOUND) {
+                continue;
+            }
+            error = "cannot inspect project path component: "
+                  + std::error_code(
+                        static_cast<int>(attribute_error), std::system_category())
+                        .message();
+            return false;
+        }
+        if ((attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+            error = "project path contains a junction or symbolic link: "
+                  + path_utf8(current);
+            return false;
+        }
+#else
+        std::error_code status_error;
+        const auto status = std::filesystem::symlink_status(current, status_error);
+        if (!status_error && std::filesystem::is_symlink(status)) {
+            error = "project path contains a symbolic link: " + path_utf8(current);
+            return false;
+        }
+#endif
+    }
+    return true;
+}
+
+bool ensure_safe_directory(
+    const std::filesystem::path& root,
+    const std::filesystem::path& directory,
+    std::string& error) {
+    if (!validate_contained_path(root, directory, error)) {
+        return false;
+    }
+    std::filesystem::path current = root;
+    for (const auto& component : directory.lexically_relative(root)) {
+        if (component == ".") {
+            continue;
+        }
+        current /= component;
+#ifdef _WIN32
+        if (CreateDirectoryW(current.c_str(), nullptr) == 0) {
+            const DWORD create_error = GetLastError();
+            if (create_error != ERROR_ALREADY_EXISTS) {
+                error = "cannot create safe project directory: "
+                      + std::error_code(
+                            static_cast<int>(create_error), std::system_category())
+                            .message();
+                return false;
+            }
+        }
+        const DWORD attributes = GetFileAttributesW(current.c_str());
+        if (attributes == INVALID_FILE_ATTRIBUTES
+            || (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0
+            || (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+            error = "project build directory is not a safe directory: "
+                  + path_utf8(current);
+            return false;
+        }
+#else
+        std::error_code create_error;
+        std::filesystem::create_directory(current, create_error);
+        if (create_error) {
+            error = "cannot create safe project directory: " + create_error.message();
+            return false;
+        }
+#endif
+    }
+    return true;
+}
+
 Json target_to_json(const ProjectTarget& target) {
     return {
         {"name", target.name},
@@ -182,6 +276,157 @@ bool write_json_atomic(
 #endif
     return true;
 }
+
+bool json_depth_within(std::string_view text, std::size_t maximum_depth) {
+    std::size_t depth = 0;
+    bool in_string = false;
+    bool escaped = false;
+    for (const char character : text) {
+        if (in_string) {
+            if (escaped) {
+                escaped = false;
+            } else if (character == '\\') {
+                escaped = true;
+            } else if (character == '"') {
+                in_string = false;
+            }
+            continue;
+        }
+        if (character == '"') {
+            in_string = true;
+        } else if (character == '{' || character == '[') {
+            ++depth;
+            if (depth > maximum_depth) {
+                return false;
+            }
+        } else if (character == '}' || character == ']') {
+            if (depth == 0) {
+                return false;
+            }
+            --depth;
+        }
+    }
+    return depth == 0 && !in_string;
+}
+
+bool read_json_file(
+    const std::filesystem::path& path,
+    std::uintmax_t maximum_bytes,
+    std::size_t maximum_depth,
+    Json& document,
+    std::string& error) {
+    std::error_code filesystem_error;
+    const std::uintmax_t size = std::filesystem::file_size(path, filesystem_error);
+    if (filesystem_error) {
+        error = "cannot inspect JSON file size: " + filesystem_error.message();
+        return false;
+    }
+    if (size > maximum_bytes) {
+        error = "JSON file exceeds size limit";
+        return false;
+    }
+    std::ifstream input(path, std::ios::binary);
+    if (!input) {
+        error = "cannot open JSON file";
+        return false;
+    }
+    std::string text(static_cast<std::size_t>(size), '\0');
+    if (size != 0) {
+        input.read(text.data(), static_cast<std::streamsize>(size));
+    }
+    if (!input && !input.eof()) {
+        error = "cannot read JSON file";
+        return false;
+    }
+    if (!json_depth_within(text, maximum_depth)) {
+        error = "JSON nesting exceeds limit or is malformed";
+        return false;
+    }
+    try {
+        document = Json::parse(text);
+        return true;
+    } catch (const std::exception& exception) {
+        error = exception.what();
+        return false;
+    }
+}
+
+constexpr std::uintmax_t project_file_limit = 1024U * 1024U;
+constexpr std::uintmax_t state_file_limit = 16U * 1024U * 1024U;
+constexpr std::size_t json_depth_limit = 64;
+
+class ProjectBuildLock final {
+public:
+    ProjectBuildLock() = default;
+    ProjectBuildLock(const ProjectBuildLock&) = delete;
+    ProjectBuildLock& operator=(const ProjectBuildLock&) = delete;
+    ~ProjectBuildLock() { release(); }
+
+    bool acquire(const std::filesystem::path& project_root, std::string& error) {
+        const std::filesystem::path lock_path = project_root / ".crystal-build.lock";
+#ifdef _WIN32
+        const DWORD existing = GetFileAttributesW(lock_path.c_str());
+        if (existing != INVALID_FILE_ATTRIBUTES
+            && (existing & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+            error = "project build lock is a reparse point";
+            return false;
+        }
+        handle_ = CreateFileW(
+            lock_path.c_str(),
+            GENERIC_READ | GENERIC_WRITE,
+            0,
+            nullptr,
+            OPEN_ALWAYS,
+            FILE_ATTRIBUTE_NORMAL,
+            nullptr);
+        if (handle_ == INVALID_HANDLE_VALUE) {
+            const DWORD open_error = GetLastError();
+            if (open_error == ERROR_SHARING_VIOLATION
+                || open_error == ERROR_LOCK_VIOLATION) {
+                error = "project build is already in progress";
+            } else {
+                error = "cannot acquire project build lock: "
+                      + std::error_code(
+                            static_cast<int>(open_error), std::system_category())
+                            .message();
+            }
+            return false;
+        }
+#else
+        lock_path_ = lock_path;
+        std::error_code filesystem_error;
+        if (!std::filesystem::create_directory(lock_path, filesystem_error)) {
+            error = "project build is already in progress";
+            return false;
+        }
+        non_windows_directory_lock_ = true;
+#endif
+        return true;
+    }
+
+    void release() noexcept {
+#ifdef _WIN32
+        if (handle_ != INVALID_HANDLE_VALUE) {
+            CloseHandle(handle_);
+            handle_ = INVALID_HANDLE_VALUE;
+        }
+#else
+        if (non_windows_directory_lock_) {
+            std::error_code ignored;
+            std::filesystem::remove(lock_path_, ignored);
+            non_windows_directory_lock_ = false;
+        }
+#endif
+    }
+
+private:
+#ifdef _WIN32
+    HANDLE handle_{INVALID_HANDLE_VALUE};
+#else
+    std::filesystem::path lock_path_;
+    bool non_windows_directory_lock_{false};
+#endif
+};
 
 std::vector<ProjectTarget> parse_targets(
     const Json& targets,
@@ -267,8 +512,59 @@ struct HeaderSignature {
     std::uint64_t content_hash{1469598103934665603ULL};
 };
 
-HeaderSignature scan_headers(const std::filesystem::path& root) {
-    HeaderSignature signature;
+struct FileContentSignature {
+    std::uintmax_t size{0};
+    std::uint64_t hash{1469598103934665603ULL};
+};
+
+void hash_byte(std::uint64_t& hash, unsigned char byte) {
+    hash ^= byte;
+    hash *= 1099511628211ULL;
+}
+
+bool append_file_hash(
+    const std::filesystem::path& path,
+    std::uint64_t& hash,
+    std::uintmax_t& size,
+    std::string& error) {
+    std::ifstream input(path, std::ios::binary);
+    if (!input) {
+        error = "cannot open dependency file: " + path_utf8(path);
+        return false;
+    }
+    std::array<char, 16U * 1024U> buffer{};
+    while (input) {
+        input.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
+        const std::streamsize count = input.gcount();
+        if (count <= 0) {
+            break;
+        }
+        size += static_cast<std::uintmax_t>(count);
+        for (std::streamsize index = 0; index < count; ++index) {
+            hash_byte(
+                hash,
+                static_cast<unsigned char>(buffer[static_cast<std::size_t>(index)]));
+        }
+    }
+    if (!input.eof()) {
+        error = "cannot read dependency file: " + path_utf8(path);
+        return false;
+    }
+    return true;
+}
+
+bool file_content_signature(
+    const std::filesystem::path& path,
+    FileContentSignature& signature,
+    std::string& error) {
+    signature = {};
+    return append_file_hash(path, signature.hash, signature.size, error);
+}
+
+bool scan_headers(
+    const std::filesystem::path& root,
+    HeaderSignature& signature,
+    std::string& error) {
     std::vector<std::filesystem::path> headers;
     std::error_code filesystem_error;
     std::filesystem::recursive_directory_iterator iterator(
@@ -292,38 +588,40 @@ HeaderSignature scan_headers(const std::filesystem::path& root) {
         }
         iterator.increment(filesystem_error);
     }
+    if (filesystem_error) {
+        error = "cannot scan project headers: " + filesystem_error.message();
+        return false;
+    }
     std::sort(headers.begin(), headers.end(), [&root](const auto& left, const auto& right) {
         return path_utf8(left.lexically_relative(root))
              < path_utf8(right.lexically_relative(root));
     });
-    const auto hash_byte = [&signature](unsigned char byte) {
-        signature.content_hash ^= byte;
-        signature.content_hash *= 1099511628211ULL;
-    };
     for (const auto& header : headers) {
         std::string timestamp_error;
         const long long timestamp = source_timestamp(header, timestamp_error);
         if (!timestamp_error.empty()) {
-            continue;
+            error = timestamp_error;
+            return false;
         }
         signature.newest = std::max(signature.newest, timestamp);
         ++signature.count;
         for (const char character : path_utf8(header.lexically_relative(root))) {
-            hash_byte(static_cast<unsigned char>(character));
+            hash_byte(signature.content_hash, static_cast<unsigned char>(character));
         }
-        hash_byte(0);
-        std::ifstream input(header, std::ios::binary);
-        std::array<char, 16U * 1024U> buffer{};
-        while (input) {
-            input.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
-            const std::streamsize count = input.gcount();
-            for (std::streamsize index = 0; index < count; ++index) {
-                hash_byte(static_cast<unsigned char>(buffer[static_cast<std::size_t>(index)]));
-            }
+        hash_byte(signature.content_hash, 0);
+        std::uintmax_t header_size = 0;
+        if (!append_file_hash(header, signature.content_hash, header_size, error)) {
+            return false;
         }
     }
-    return signature;
+    return true;
 }
+
+struct UnitState {
+    long long timestamp{0};
+    std::uint64_t size{0};
+    std::uint64_t content_hash{0};
+};
 
 std::filesystem::path object_file_name(std::size_t index) {
     std::ostringstream output;
@@ -389,14 +687,12 @@ const char* project_target_type_name(ProjectTargetType type) {
 bool ProjectFile::load_from_file(
     const std::filesystem::path& path,
     std::string& error) {
-    std::ifstream input(path, std::ios::binary);
-    if (!input) {
-        error = "cannot open project file";
-        return false;
-    }
     try {
         Json document;
-        input >> document;
+        if (!read_json_file(
+                path, project_file_limit, json_depth_limit, document, error)) {
+            return false;
+        }
         schema_version = document.value("schemaVersion", 0);
         if (schema_version != 1) {
             error = "unsupported project schema version";
@@ -465,7 +761,12 @@ std::filesystem::path ProjectFile::resolve_project_path(
     if (!validate_relative_path(relative, error)) {
         return {};
     }
-    return (root / path_from_utf8(relative)).lexically_normal();
+    const std::filesystem::path candidate =
+        (root / path_from_utf8(relative)).lexically_normal();
+    if (!validate_contained_path(root, candidate, error)) {
+        return {};
+    }
+    return candidate;
 }
 
 ProjectCreationResult create_project_from_template(
@@ -595,6 +896,10 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
     if (!project.load_from_file(request.project_file, result.error_message)) {
         return result;
     }
+    ProjectBuildLock build_lock;
+    if (!build_lock.acquire(project.root, result.error_message)) {
+        return result;
+    }
     ToolchainRegistry registry;
     if (!registry.load_from_file(request.toolchain_registry, result.error_message)) {
         return result;
@@ -616,7 +921,10 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
     const std::string configuration_name =
         request.configuration == BuildConfiguration::debug ? "debug" : "release";
     const std::filesystem::path build_root = project.root / ".crystal-build" / configuration_name;
-    const HeaderSignature headers = scan_headers(project.root);
+    HeaderSignature headers;
+    if (!scan_headers(project.root, headers, result.error_message)) {
+        return result;
+    }
     bool all_success = true;
 
     for (const ProjectTarget& target : project.targets) {
@@ -624,42 +932,48 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
         target_result.target_name = target.name;
         const std::filesystem::path target_directory = build_root / target.name;
         const std::filesystem::path object_directory = target_directory / "obj";
-        std::error_code filesystem_error;
-        std::filesystem::create_directories(object_directory, filesystem_error);
-        if (filesystem_error) {
-            target_result.error_message =
-                "cannot create target build directory: " + filesystem_error.message();
+        if (!ensure_safe_directory(project.root, object_directory, target_result.error_message)) {
             all_success = false;
             result.targets.push_back(std::move(target_result));
             continue;
         }
         const std::filesystem::path state_path = target_directory / "state.json";
-        std::map<std::string, long long> previous_units;
+        std::map<std::string, UnitState> previous_units;
         long long previous_headers = -1;
         std::size_t previous_header_count = 0;
         std::uint64_t previous_headers_hash = 0;
         std::string previous_target_signature;
         bool previous_linked = false;
         if (std::filesystem::exists(state_path)) {
-            try {
-                std::ifstream state_input(state_path, std::ios::binary);
-                Json state;
-                state_input >> state;
+            Json state;
+            std::string state_error;
+            if (read_json_file(
+                    state_path,
+                    state_file_limit,
+                    json_depth_limit,
+                    state,
+                    state_error)) {
+                try {
                 previous_headers = state.value("headersSignature", -1LL);
                 previous_header_count = state.value("headerCount", std::size_t{0});
                 previous_headers_hash = state.value("headersContentHash", std::uint64_t{0});
                 previous_target_signature = state.value("targetSignature", "");
                 previous_linked = state.value("linked", false);
                 for (const auto& [unit, timestamp] : state.at("units").items()) {
-                    previous_units[unit] = timestamp.get<long long>();
+                    previous_units[unit] = UnitState{
+                        .timestamp = timestamp.at("timestamp").get<long long>(),
+                        .size = timestamp.at("size").get<std::uint64_t>(),
+                        .content_hash = timestamp.at("contentHash").get<std::uint64_t>(),
+                    };
                 }
-            } catch (...) {
+                } catch (...) {
                 previous_units.clear();
                 previous_headers = -1;
                 previous_header_count = 0;
                 previous_headers_hash = 0;
                 previous_target_signature.clear();
                 previous_linked = false;
+                }
             }
         }
 
@@ -676,17 +990,22 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
         for (const std::string& value : profile.compiler_arguments) {
             signature_stream << "A:" << value << '|';
         }
+        for (std::size_t index = 0; index < target.source_files.size(); ++index) {
+            signature_stream << "S:" << index << ':' << target.source_files[index] << '|';
+        }
         const std::string target_signature = signature_stream.str();
 
         std::vector<std::string> object_names;
-        std::map<std::string, long long> current_units;
+        std::map<std::string, UnitState> current_units;
         bool any_rebuilt = false;
         for (std::size_t index = 0; index < target.source_files.size(); ++index) {
             const std::string& source_relative = target.source_files[index];
             std::string path_error;
             const std::filesystem::path source =
                 project.resolve_project_path(source_relative, path_error);
-            if (source.empty() || !std::filesystem::is_regular_file(source, filesystem_error)) {
+            std::error_code source_error;
+            if (source.empty()
+                || !std::filesystem::is_regular_file(source, source_error)) {
                 target_result.error_message =
                     path_error.empty() ? "source file does not exist: " + source_relative
                                        : path_error;
@@ -696,14 +1015,26 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
             if (!target_result.error_message.empty()) {
                 break;
             }
+            FileContentSignature source_content;
+            if (!file_content_signature(source, source_content, target_result.error_message)) {
+                break;
+            }
             const std::filesystem::path object_name = object_file_name(index);
             object_names.push_back((std::filesystem::path("obj") / object_name).generic_string());
-            current_units[source_relative] = timestamp;
+            const UnitState unit_state{
+                .timestamp = timestamp,
+                .size = static_cast<std::uint64_t>(source_content.size),
+                .content_hash = source_content.hash,
+            };
+            current_units[source_relative] = unit_state;
             const std::filesystem::path object_path = object_directory / object_name;
             const auto previous = previous_units.find(source_relative);
             const bool needs_compile =
                 !std::filesystem::is_regular_file(object_path)
-                || previous == previous_units.end() || previous->second != timestamp
+                || previous == previous_units.end()
+                || previous->second.timestamp != unit_state.timestamp
+                || previous->second.size != unit_state.size
+                || previous->second.content_hash != unit_state.content_hash
                 || previous_headers != headers.newest
                 || previous_header_count != headers.count
                 || previous_headers_hash != headers.content_hash
@@ -745,6 +1076,8 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
                 compile.compiler_arguments.push_back("-D" + definition);
             }
             const BuildResult compiled = CompilerService::build(compile);
+            target_result.standard_output.append(compiled.process.standard_output);
+            target_result.standard_error.append(compiled.process.standard_error);
             target_result.diagnostics.insert(
                 target_result.diagnostics.end(),
                 compiled.diagnostics.begin(), compiled.diagnostics.end());
@@ -810,6 +1143,8 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
             link.on_standard_error = request.on_standard_error;
             link.timeout_milliseconds = request.timeout_milliseconds;
             const ProcessResult linked = ProcessRunner::run(link);
+            target_result.standard_output.append(linked.standard_output);
+            target_result.standard_error.append(linked.standard_error);
             const std::string link_output =
                 linked.standard_error + "\n" + linked.standard_output;
             const auto link_diagnostics = parse_gcc_diagnostics(link_output);
@@ -832,13 +1167,21 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
             target_result.success = true;
             target_result.output_file = output_path;
         }
+        Json units = Json::object();
+        for (const auto& [source_relative, unit_state] : current_units) {
+            units[source_relative] = {
+                {"timestamp", unit_state.timestamp},
+                {"size", unit_state.size},
+                {"contentHash", unit_state.content_hash},
+            };
+        }
         Json state{
             {"headersSignature", headers.newest},
             {"headerCount", headers.count},
             {"headersContentHash", headers.content_hash},
             {"targetSignature", target_signature},
             {"linked", target_result.success},
-            {"units", current_units},
+            {"units", units},
         };
         std::string state_error;
         if (!write_json_atomic(state_path, state, state_error) && target_result.success) {
@@ -863,6 +1206,10 @@ bool ProjectBuildService::clean(
     if (!project.load_from_file(project_file, error)) {
         return false;
     }
+    ProjectBuildLock build_lock;
+    if (!build_lock.acquire(project.root, error)) {
+        return false;
+    }
     const std::filesystem::path build_root = project.root / ".crystal-build";
     std::error_code filesystem_error;
     if (!std::filesystem::exists(build_root, filesystem_error)) {
@@ -876,6 +1223,32 @@ bool ProjectBuildService::clean(
         return false;
     }
 #endif
+    std::filesystem::recursive_directory_iterator iterator(
+        build_root,
+        std::filesystem::directory_options::skip_permission_denied,
+        filesystem_error);
+    const std::filesystem::recursive_directory_iterator end;
+    while (!filesystem_error && iterator != end) {
+#ifdef _WIN32
+        const DWORD child_attributes = GetFileAttributesW(iterator->path().c_str());
+        if (child_attributes != INVALID_FILE_ATTRIBUTES
+            && (child_attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+            error = "refusing to clean a build tree containing a junction or symbolic link: "
+                  + path_utf8(iterator->path());
+            return false;
+        }
+#else
+        if (iterator->is_symlink(filesystem_error)) {
+            error = "refusing to clean a build tree containing a symbolic link";
+            return false;
+        }
+#endif
+        iterator.increment(filesystem_error);
+    }
+    if (filesystem_error) {
+        error = "cannot inspect project build tree: " + filesystem_error.message();
+        return false;
+    }
     std::filesystem::remove_all(build_root, filesystem_error);
     if (filesystem_error) {
         error = "cannot clean project build directory: " + filesystem_error.message();

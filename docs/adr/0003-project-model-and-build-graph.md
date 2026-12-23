@@ -12,6 +12,9 @@
 - 目标支持 executable、gui_executable、static_library、shared_library；Windows 产物分别为 EXE、EXE、`lib*.a`、DLL。
 - 每个源文件生成稳定编号对象；对象构建复用 `CompilerService` 和注册表中的编译集，链接复用 `ProcessRunner`。
 - 增量状态记录源文件时间、目标配置签名和项目头文件集合的路径/数量/时间/内容 FNV-1a 签名。任一编译选项、工具链版本、源文件或头文件内容改变都触发保守重建。
+- 源单元状态额外记录大小和内容哈希；目标签名包含按顺序的完整源文件集合，避免删除、重排或同时间戳修改复用旧产物。
+- 项目成员和构建目录逐级检查项目根 containment 与 Windows 重解析点；构建和 clean 使用跨进程 `.crystal-build.lock`。
+- 项目文件、状态文件和 JSON 深度设置明确上限；依赖扫描错误使构建失败，不静默忽略。
 - 对象生成、链接和状态保存失败均不将目标标记成功；项目构建不执行产物，运行由独立或原子 compile-run 任务负责。
 
 ## 后果

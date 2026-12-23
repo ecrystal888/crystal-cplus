@@ -26,5 +26,6 @@ Crystal C++ IDE 是依据现有审查报告、PRD 和开发规则建立的 Windo
 - [0.3.0 G3 专家复审报告](docs/reviews/2026-12-23-g3-expert-acceptance-review.md)
 - [Crystal 0.2.0 G0—G2 验证记录](docs/verification/2026-12-23-crystal-g0-g2.md)
 - [Crystal 0.3.0 G3 验证记录](docs/verification/2026-12-23-crystal-g3.md)
+- [G3-C 正确性与边界硬化验证](docs/verification/2026-12-23-crystal-g3c-hardening.md)
 - [原始行为审查与系统架构](review-output/01-审查报告与系统架构.md)
 - [产品需求文档](review-output/02-产品需求文档PRD.md)
