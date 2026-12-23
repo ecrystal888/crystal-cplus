@@ -322,6 +322,33 @@ RP_TEST("session") {
     RP_REQUIRE(abandoned_running.task->status() == TaskStatus::cancelled);
     RP_REQUIRE(abandoned_queued.task->status() == TaskStatus::cancelled);
 
+    TaskScheduler capped(1, 256, 4096, 1);
+    const auto capped_running = capped.schedule_build(slow_request, "cap-running");
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    const auto capped_queued = capped.schedule_build(slow_request, "cap-queued");
+    RP_REQUIRE_EQ(capped.pending_task_count(), std::size_t{1});
+    RP_REQUIRE_EQ(capped.pending_task_limit(), std::size_t{1});
+    const auto capped_rejected = capped.schedule_build(slow_request, "cap-rejected");
+    RP_REQUIRE(capped.wait(capped_rejected.id) == TaskStatus::cancelled);
+    RP_REQUIRE_EQ(capped.pending_task_count(), std::size_t{1});
+    const auto capped_events = capped.drain_events();
+    const auto rejected_event = std::find_if(
+        capped_events.begin(), capped_events.end(),
+        [&capped_rejected](const crystal::ide::TaskEvent& event) {
+            return event.task_id == capped_rejected.id
+                && event.phase == crystal::ide::TaskPhase::completed;
+        });
+    RP_REQUIRE(rejected_event != capped_events.end());
+    RP_REQUIRE(rejected_event->status == TaskStatus::cancelled);
+    RP_REQUIRE_EQ(
+        rejected_event->message, std::string("pending task queue limit exceeded"));
+    RP_REQUIRE(capped.cancel(capped_queued.id));
+    RP_REQUIRE(capped.cancel(capped_running.id));
+    RP_REQUIRE(capped.wait(capped_queued.id) == TaskStatus::cancelled);
+    RP_REQUIRE(capped.wait(capped_running.id) == TaskStatus::cancelled);
+    TaskScheduler minimum_queue(1, 2, 3, 0);
+    RP_REQUIRE_EQ(minimum_queue.pending_task_limit(), std::size_t{1});
+
     TaskScheduler retained(1, 2, 3);
     std::vector<crystal::ide::TaskSubmission<crystal::ide::RunTask>> submissions;
     for (int index = 0; index < 5; ++index) {

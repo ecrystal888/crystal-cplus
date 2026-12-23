@@ -103,9 +103,11 @@ struct TaskScheduler::State {
     State(
         std::size_t worker_count,
         std::size_t history_limit_value,
-        std::size_t event_queue_limit_value)
+        std::size_t event_queue_limit_value,
+        std::size_t pending_queue_limit_value)
         : history_limit(std::max<std::size_t>(1, history_limit_value)),
-          event_queue_limit(std::max<std::size_t>(1, event_queue_limit_value)) {
+          event_queue_limit(std::max<std::size_t>(1, event_queue_limit_value)),
+          pending_queue_limit(std::max<std::size_t>(1, pending_queue_limit_value)) {
         workers.reserve(worker_count);
         for (std::size_t index = 0; index < worker_count; ++index) {
             workers.emplace_back([this](std::stop_token token) { worker_loop(token); });
@@ -144,15 +146,16 @@ struct TaskScheduler::State {
         workers.clear();
     }
 
-    void submit(Work work) {
+    [[nodiscard]] bool submit(Work work) {
         {
             const std::lock_guard lock(mutex);
-            if (stopping) {
-                return;
+            if (stopping || queue.size() >= pending_queue_limit) {
+                return false;
             }
             queue.push_back(std::move(work));
         }
         condition.notify_one();
+        return true;
     }
 
     void worker_loop(std::stop_token token) {
@@ -183,6 +186,7 @@ struct TaskScheduler::State {
     TaskId next_id{1};
     std::size_t history_limit{256};
     std::size_t event_queue_limit{4096};
+    std::size_t pending_queue_limit{1024};
     std::uint64_t dropped_events{0};
     bool stopping{false};
 };
@@ -250,8 +254,9 @@ void enqueue_task(
     TaskId id,
     std::string label,
     TaskPhase running_phase) {
-    state.submit([task, entry, id, label = std::move(label), running_phase](
-                     TaskScheduler::State& current) mutable {
+    const bool accepted = state.submit(
+        [task, entry, id, label = std::move(label), running_phase](
+            TaskScheduler::State& current) mutable {
         {
             const std::lock_guard lock(current.mutex);
             if (current.stopping) {
@@ -307,7 +312,22 @@ void enqueue_task(
             }
             publish_completion_locked(current, entry, std::move(completed));
         }
-    });
+        });
+    if (!accepted) {
+        const std::lock_guard lock(state.mutex);
+        entry->cancel();
+        if (entry->claim_pending_cancellation()) {
+            publish_completion_locked(
+                state,
+                entry,
+                TaskEvent{
+                    .task_id = id,
+                    .phase = TaskPhase::completed,
+                    .status = TaskStatus::cancelled,
+                    .message = "pending task queue limit exceeded",
+                });
+        }
+    }
 }
 
 }  // namespace
@@ -315,7 +335,8 @@ void enqueue_task(
 TaskScheduler::TaskScheduler(
     std::size_t max_concurrent,
     std::size_t history_limit,
-    std::size_t event_queue_limit)
+    std::size_t event_queue_limit,
+    std::size_t pending_queue_limit)
     : state_(std::make_shared<State>(
           std::max<std::size_t>(
               max_concurrent == 0
@@ -326,7 +347,8 @@ TaskScheduler::TaskScheduler(
                   : max_concurrent,
               1),
           history_limit,
-          event_queue_limit)) {}
+          event_queue_limit,
+          pending_queue_limit)) {}
 
 TaskScheduler::~TaskScheduler() {
     if (state_) {
@@ -507,6 +529,16 @@ std::vector<TaskEvent> TaskScheduler::drain_events() {
     }
     state_->events.clear();
     return events;
+}
+
+std::size_t TaskScheduler::pending_task_count() const {
+    const std::lock_guard lock(state_->mutex);
+    return state_->queue.size();
+}
+
+std::size_t TaskScheduler::pending_task_limit() const {
+    const std::lock_guard lock(state_->mutex);
+    return state_->pending_queue_limit;
 }
 
 std::size_t TaskScheduler::prune_finished(std::size_t keep_recent) {
