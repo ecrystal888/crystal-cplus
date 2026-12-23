@@ -135,3 +135,5 @@ R3 注册表并发补强：工具链写操作加入跨进程文件锁，保存�
 R3 错误模型补充：ProjectCreationResult 增加 ErrorCode，构建锁和安全清理迁到 Status；重复项目、非法参数、项目锁冲突与 IO/路径越界现在具有稳定分类。Debug/Release 9/9，Release 两次清洁构建 SHA-256 均为 `1D33089942B9E2F854C4B0BDEEDFF36F42DB68C96589891627F1B55EF82CA18F`。
 
 R3 构建错误传播补充：BuildResult、LinkResult、TargetBuildResult、ProjectBuildResult 增加 ErrorCode 并在项目目标间传播；新增超时/取消/启动/链接/路径/冲突分类回归，同时修复取消和超时被无产物检查覆盖的错误。Debug/Release 9/9，Release 两次清洁构建 SHA-256 均为 `CB5018C6BC5EB0E9094C6C087F8187A039AC52E67D255F70F8862B2EFBC1A7AC`。
+
+持久化边界补强：抽取共享有界 JSON 读取实现，工具链注册表增加 256 KiB 与 32 层嵌套限制，项目保持 1 MiB/64 层；超限和嵌套攻击均在解析前拒绝。Debug/Release 9/9，Release 两次清洁构建 SHA-256 均为 `85A676B6707CE477123ABBAAC5A8C88EF9EBF2F4EF1F06ECFA634C237FB34D9B`。

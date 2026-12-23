@@ -2,7 +2,7 @@
 
 - Debug CTest：9/9 通过
 - Release CTest：9/9 通过
-- Release 两次清洁构建 SHA-256：`CB5018C6BC5EB0E9094C6C087F8187A039AC52E67D255F70F8862B2EFBC1A7AC`
+- Release 两次清洁构建 SHA-256：`85A676B6707CE477123ABBAAC5A8C88EF9EBF2F4EF1F06ECFA634C237FB34D9B`
 
 ## 新增应用层目标
 
@@ -24,6 +24,7 @@
 - 统一持有工具链注册表路径、当前项目路径和 TaskScheduler。
 - 提供工具链目录查询、增加、更新、移除、启停、默认选择、重探测和 PATH 发现入口，并在每次修改后原子保存注册表。
 - 工具链写操作同时使用会话互斥与跨进程文件锁；注册表临时文件名使用系统随机源，避免多进程碰撞和丢失更新。
+- 工具链注册表读取共享有界 JSON 支持，限制为 256 KiB 与 32 层嵌套；项目 JSON 复用同一深度/大小检查实现。
 - 提供工具链路径探测、项目创建、读取、打开、清理和后台构建入口；项目构建通过 Session 透传超时、取消与事件配置。
 - `current_project()` 持锁返回路径副本，避免与 `open_project()` 并发读写产生数据竞争。
 - 提供工具链重载、项目打开、文件构建、编译运行、单程序运行和当前项目后台构建入口。
@@ -49,6 +50,7 @@
 
 - session 测试覆盖错误 expected、工具链重载与完整注册表变更、无法删除 bundled 工具链、项目创建/读取/打开/清理、无项目错误、当前项目后台构建、任务 ID、状态快照和完成事件。
 - session 测试通过独占锁持有者验证注册表写冲突返回 `ErrorCode::conflict`，并在持锁释放后继续正常持久化。
+- toolchain 测试验证超大注册表和超深嵌套在 JSON 解析前被拒绝，损坏配置不会进入 schema 或探测流程。
 - session 测试覆盖重复项目 `conflict`、非法项目名 `invalid_argument`、项目清理锁冲突和清理成功后的目录删除。
 - task 测试覆盖 RunTask 成功输出、TaskScheduler 调度、任务类型快照以及运行中取消。
 - compiler 测试覆盖目标编译参数计划，以及 executable、GUI、static library、shared library 四类产物的适配器链接。

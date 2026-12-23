@@ -102,6 +102,7 @@ foreach(portable_file IN ITEMS
     src/workbench/project_json.cpp
     src/workbench/project_state.cpp
     src/workbench/project_workspace.cpp
+    src/workbench/json_support.hpp
     src/workbench/workbench_session.cpp
     src/workbench/workbench_projects.cpp
     src/workbench/workbench_toolchains.cpp

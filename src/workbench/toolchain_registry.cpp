@@ -1,5 +1,6 @@
 #include "crystal/ide/toolchain.hpp"
 
+#include "json_support.hpp"
 #include "path_codec.hpp"
 #include "platform_adapter.hpp"
 
@@ -48,6 +49,9 @@ ToolchainDefinition create_toolchain_definition(
 
 namespace {
 
+constexpr std::uintmax_t registry_file_limit = 256U * 1024U;
+constexpr std::size_t registry_depth_limit = 32;
+
 std::optional<ToolchainSource> parse_source(const std::string& value) {
     if (value == "bundled") {
         return ToolchainSource::bundled;
@@ -94,14 +98,16 @@ bool ToolchainRegistry::load_from_file(
         }
         return true;
     }
-    std::ifstream input(path, std::ios::binary);
-    if (!input) {
-        error = "cannot open registry file";
+    Json document;
+    if (!detail::json_support::read_file(
+            path,
+            registry_file_limit,
+            registry_depth_limit,
+            document,
+            error)) {
         return false;
     }
     try {
-        Json document;
-        input >> document;
         if (document.value("schemaVersion", 0) != 1) {
             error = "unsupported toolchain registry schema";
             return false;

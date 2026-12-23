@@ -49,6 +49,24 @@ RP_TEST("toolchain") {
     std::filesystem::create_directories(registry_directory);
     const std::filesystem::path registry_path = registry_directory / L"工具链.json";
 
+    const std::filesystem::path oversized_registry = registry_directory / "oversized.json";
+    {
+        std::ofstream output(oversized_registry, std::ios::binary | std::ios::trunc);
+        output << std::string(300U * 1024U, ' ');
+    }
+    crystal::ide::ToolchainRegistry rejected;
+    std::string rejected_error;
+    RP_REQUIRE(!rejected.load_from_file(oversized_registry, rejected_error));
+    RP_REQUIRE(rejected_error.find("size limit") != std::string::npos);
+
+    const std::filesystem::path deep_registry = registry_directory / "deep.json";
+    {
+        std::ofstream output(deep_registry, std::ios::binary | std::ios::trunc);
+        output << std::string(40U, '[') << std::string(40U, ']');
+    }
+    RP_REQUIRE(!rejected.load_from_file(deep_registry, rejected_error));
+    RP_REQUIRE(rejected_error.find("nesting") != std::string::npos);
+
     crystal::ide::ToolchainRegistry registry;
     std::string error;
     RP_REQUIRE(registry.load_from_file(registry_path, error));
