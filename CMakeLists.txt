@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 4.0)
 
-project(CrystalCppIDE VERSION 0.3.0 LANGUAGES CXX)
+project(CrystalCppIDE VERSION 0.3.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_EXTENSIONS OFF)
 

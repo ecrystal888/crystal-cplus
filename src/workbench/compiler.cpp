@@ -264,6 +264,7 @@ constexpr std::uintmax_t maximum_source_bytes = 64U * 1024U * 1024U;
 bool copy_source_bounded(
     const std::filesystem::path& source,
     const std::filesystem::path& destination,
+    std::string_view logical_filename,
     std::string& error) {
     std::error_code size_error;
     const std::uintmax_t size = std::filesystem::file_size(source, size_error);
@@ -280,6 +281,16 @@ bool copy_source_bounded(
     if (!input || !output) {
         error = "cannot open source file for bounded staging";
         return false;
+    }
+    if (!logical_filename.empty()) {
+        output << "#line 1 \"";
+        for (const char character : logical_filename) {
+            if (character == '\\' || character == '"') {
+                output.put('\\');
+            }
+            output << character;
+        }
+        output << "\"\n";
     }
     std::array<char, 64U * 1024U> buffer{};
     std::uintmax_t copied = 0;
@@ -396,13 +407,20 @@ BuildResult CompilerService::build(const BuildRequest& request) {
     const std::filesystem::path staging_output = staging.path() / "program.exe";
     const bool direct_ascii_source =
         is_ascii(source.filename()) && is_ascii(staging_output);
+    const std::u8string logical_filename_u8 = source.filename().u8string();
+    const std::string logical_filename(
+        logical_filename_u8.begin(), logical_filename_u8.end());
     std::string staging_message;
     if (direct_ascii_source) {
         if (!validate_source_size(source, staging_message)) {
             result.error_message = staging_message;
             return result;
         }
-    } else if (!copy_source_bounded(source, staging_source, staging_message)) {
+    } else if (!copy_source_bounded(
+                   source,
+                   staging_source,
+                   logical_filename,
+                   staging_message)) {
         result.error_message = staging_message;
         return result;
     }
@@ -410,13 +428,21 @@ BuildResult CompilerService::build(const BuildRequest& request) {
     std::filesystem::path compiler_working_directory;
     std::string source_argument;
     std::string output_argument;
+    std::string debug_directory_prefix;
     if (direct_ascii_source) {
         compiler_working_directory = source.parent_path();
         source_argument = path_utf8(source.filename());
         output_argument = path_utf8(staging_output);
     } else if (is_ascii(staging_source) && is_ascii(staging_output)) {
         compiler_working_directory = source.parent_path();
-        source_argument = path_utf8(staging_source);
+        const std::filesystem::path relative_staging =
+            staging_source.lexically_relative(compiler_working_directory);
+        if (!relative_staging.empty() && is_ascii(relative_staging)) {
+            source_argument = relative_staging.generic_string();
+            debug_directory_prefix = relative_staging.parent_path().generic_string();
+        } else {
+            source_argument = path_utf8(staging_source);
+        }
         output_argument = path_utf8(staging_output);
     } else {
         compiler_working_directory = staging.path();
@@ -429,6 +455,7 @@ BuildResult CompilerService::build(const BuildRequest& request) {
         "-x",
         c_source ? "c" : "c++",
         c_source ? "-std=c23" : "-std=c++23",
+        "-finput-charset=UTF-8",
         "-Wall",
         "-Wextra",
         "-Wpedantic",
@@ -436,6 +463,13 @@ BuildResult CompilerService::build(const BuildRequest& request) {
         "-iquote",
         ".",
     };
+    if (!direct_ascii_source && !source_argument.empty()) {
+        arguments.push_back("-fdebug-prefix-map=" + source_argument + "=.");
+        if (!debug_directory_prefix.empty()) {
+            arguments.push_back(
+                "-fdebug-prefix-map=" + debug_directory_prefix + "=.");
+        }
+    }
     if (request.compile_only) {
         arguments.emplace_back("-c");
     }

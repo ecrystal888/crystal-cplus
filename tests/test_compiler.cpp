@@ -170,6 +170,31 @@ RP_TEST("compiler") {
     RP_REQUIRE(
         debug_path_run.standard_output.find("debug-path.cpp") != std::string::npos);
 
+    const std::filesystem::path unicode_debug_source =
+        header_directory / L"中文 调试.cpp";
+    const std::filesystem::path unicode_debug_output = directory / "unicode-debug.exe";
+    write_file(
+        unicode_debug_source,
+        "#include <iostream>\n"
+        "int main() { std::cout << __FILE__; return 0; }\n");
+    build_request.source = unicode_debug_source;
+    build_request.output = unicode_debug_output;
+    const auto unicode_debug_build = CompilerService::build(build_request);
+    RP_REQUIRE(unicode_debug_build.success);
+    const auto unicode_debug_run = ProgramRunner::run(RunRequest{
+        .executable = unicode_debug_output,
+        .working_directory = directory,
+    });
+    RP_REQUIRE(unicode_debug_run.started);
+    RP_REQUIRE_EQ(unicode_debug_run.exit_code, 0);
+    RP_REQUIRE(
+        unicode_debug_run.standard_output.find("中文 调试.cpp") != std::string::npos);
+    RP_REQUIRE(
+        unicode_debug_run.standard_output.find("crystal-cpp-ide-")
+        == std::string::npos);
+    RP_REQUIRE(
+        read_file(unicode_debug_output).find("crystal-cpp-ide-") == std::string::npos);
+
     write_file(
         header_directory / "bad_header.h",
         "inline int broken_header() {\n"

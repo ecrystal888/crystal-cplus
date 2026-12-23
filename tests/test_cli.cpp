@@ -28,7 +28,7 @@ RP_TEST("cli") {
     });
     RP_REQUIRE(version.started);
     RP_REQUIRE_EQ(version.exit_code, 0);
-    RP_REQUIRE(version.standard_output.find("crystal-cpp-ide 0.3.0") != std::string::npos);
+    RP_REQUIRE(version.standard_output.find("crystal-cpp-ide 0.3.1") != std::string::npos);
 
     const auto invalid_timeout = ProcessRunner::run(ProcessRequest{
         .executable = cli,

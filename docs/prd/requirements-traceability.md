@@ -1,0 +1,20 @@
+# Crystal C++ IDE 需求追踪矩阵
+
+| 需求 ID | 实现 | 自动化/证据 | 状态 |
+|---|---|---|---|
+| CR-PLAT-001 | `src/workbench/process.cpp` | `tests/test_process.cpp`、句柄探针、进程树探针 | verified |
+| CR-TASK-001 | `ProcessInputBuffer`、`BuildTask`、`CompileAndRunTask` | `tests/test_tasks.cpp`、`tests/test_process.cpp` | verified |
+| CR-TOOL-001 | `src/workbench/toolchain.cpp`、工具链 CLI | `tests/test_toolchain.cpp`、`tests/test_cli.cpp` | verified |
+| CR-BUILD-001 | `CompilerService`、`ProgramRunner` | `tests/test_compiler.cpp`、`tests/test_cli.cpp` | verified |
+| CR-MAP-001 | `#line` SourceMap、诊断回映、调试前缀映射 | Unicode 文件名 `__FILE__`、二进制临时前缀检查 | verified-windows |
+| CR-PROJ-001 | `ProjectFile`、五种模板 | `tests/test_project.cpp`、项目 CLI | verified |
+| CR-PROJ-002 | `ProjectBuildService`、保守依赖签名 | 多单元、零编译增量、clean 回归 | verified-with-boundary |
+| CR-PROJ-003 | containment、reparse 检查、构建锁、JSON 限制 | 删除源、联接逃逸、锁冲突、限制测试 | verified |
+| CR-REL-001 | 静态 CLI、确定性链接、bootstrap、CI YAML | 两次 Release 哈希、清除开发 PATH | verified-local |
+| CR-IDE-001 | 尚未实现 | G4B | planned |
+| CR-DBG-001 | 尚未实现 | G4B | planned |
+| CR-EDU-001 | 尚未实现 | G5 | planned |
+| CR-ECO-001 | 尚未实现 | G5 | planned |
+| CR-REL-002 | Qt/许可证 ADR、SBOM、签名 | 所有者决策与远端 CI | blocked |
+
+本矩阵随功能提交更新；测试入口通过不等于需求完成，必须能够指出直接证据。
