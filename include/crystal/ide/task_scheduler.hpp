@@ -28,6 +28,10 @@ public:
         std::size_t history_limit = 256,
         // Undrained events retained; oldest events are dropped when full.
         std::size_t event_queue_limit = 4096);
+    ~TaskScheduler();
+
+    TaskScheduler(const TaskScheduler&) = delete;
+    TaskScheduler& operator=(const TaskScheduler&) = delete;
 
     [[nodiscard]] TaskSubmission<BuildTask> schedule_build(
         BuildRequest request,

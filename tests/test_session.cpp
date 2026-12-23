@@ -261,7 +261,7 @@ RP_TEST("session") {
     slow_request.source = slow_source;
     slow_request.output = root / "slow.exe";
     slow_request.compiler = std::filesystem::path(CRYSTAL_TEST_SLOW_PROBE);
-    slow_request.timeout_milliseconds = 60U * 1000U;
+    slow_request.timeout_milliseconds = 5U * 1000U;
     const auto first_slow = bounded.schedule_build(slow_request, "slow-1");
     const auto second_slow = bounded.schedule_build(slow_request, "slow-2");
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
@@ -272,9 +272,55 @@ RP_TEST("session") {
     RP_REQUIRE_EQ(bounded.prune_finished(0), std::size_t{0});
     RP_REQUIRE_EQ(bounded.tasks().size(), std::size_t{2});
     RP_REQUIRE(bounded.cancel(second_slow.id));
+    const auto pending_cancel_started = std::chrono::steady_clock::now();
+    RP_REQUIRE(bounded.wait(second_slow.id) == TaskStatus::cancelled);
+    const auto pending_cancel_elapsed =
+        std::chrono::steady_clock::now() - pending_cancel_started;
+    RP_REQUIRE(pending_cancel_elapsed < std::chrono::seconds(2));
     RP_REQUIRE(bounded.cancel(first_slow.id));
     RP_REQUIRE(bounded.wait(first_slow.id) == TaskStatus::cancelled);
-    RP_REQUIRE(bounded.wait(second_slow.id) == TaskStatus::cancelled);
+    const auto bounded_events = bounded.drain_events();
+    const auto second_running = std::any_of(
+        bounded_events.begin(), bounded_events.end(),
+        [&second_slow](const crystal::ide::TaskEvent& event) {
+            return event.task_id == second_slow.id
+                && event.status == TaskStatus::running;
+        });
+    const auto second_completed = std::any_of(
+        bounded_events.begin(), bounded_events.end(),
+        [&second_slow](const crystal::ide::TaskEvent& event) {
+            return event.task_id == second_slow.id
+                && event.phase == crystal::ide::TaskPhase::completed
+                && event.status == TaskStatus::cancelled;
+        });
+    RP_REQUIRE(!second_running);
+    RP_REQUIRE(second_completed);
+
+    crystal::ide::TaskSubmission<crystal::ide::RunTask> abandoned_running;
+    crystal::ide::TaskSubmission<crystal::ide::RunTask> abandoned_queued;
+    std::chrono::steady_clock::time_point destroy_started;
+    {
+        TaskScheduler abandoned(1);
+        abandoned_running = abandoned.schedule_run(
+            crystal::ide::RunRequest{
+                .executable = std::filesystem::path(CRYSTAL_TEST_SLOW_PROBE),
+                .timeout_milliseconds = 5U * 1000U,
+            },
+            "destroy-running");
+        abandoned_queued = abandoned.schedule_run(
+            crystal::ide::RunRequest{
+                .executable = std::filesystem::path(CRYSTAL_TEST_SLOW_PROBE),
+                .timeout_milliseconds = 5U * 1000U,
+            },
+            "destroy-queued");
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        destroy_started = std::chrono::steady_clock::now();
+    }
+    RP_REQUIRE(
+        std::chrono::steady_clock::now() - destroy_started
+        < std::chrono::seconds(5));
+    RP_REQUIRE(abandoned_running.task->status() == TaskStatus::cancelled);
+    RP_REQUIRE(abandoned_queued.task->status() == TaskStatus::cancelled);
 
     TaskScheduler retained(1, 2, 3);
     std::vector<crystal::ide::TaskSubmission<crystal::ide::RunTask>> submissions;
