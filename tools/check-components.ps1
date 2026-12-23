@@ -4,7 +4,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$headers = @{ 'User-Agent' = 'RedPanda-Components-Check' }
+$headers = @{ 'User-Agent' = 'Crystal-Cpp-IDE-Components-Check' }
 
 function Get-LatestGitHubTag([string]$Repository) {
     $release = Invoke-RestMethod -Headers $headers -Uri "https://api.github.com/repos/$Repository/releases/latest"
@@ -43,6 +43,7 @@ $latest['ninja'] = Get-LatestGitHubTag 'ninja-build/ninja'
 $latest['git-for-windows'] = Normalize-GitForWindows (Get-LatestGitHubTag 'git-for-windows/git')
 $latest['github-mcp-server'] = Get-LatestGitHubTag 'github/github-mcp-server'
 $latest['github-cli'] = Get-LatestGitHubTag 'cli/cli'
+$latest['nlohmann-json'] = Get-LatestGitHubTag 'nlohmann/json'
 
 $rows = foreach ($component in $componentData.components) {
     if (-not $latest.ContainsKey($component.name)) {

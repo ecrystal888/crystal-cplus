@@ -1,0 +1,82 @@
+name: Crystal C++ IDE CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-x64:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    env:
+      CRYSTAL_ENV_ROOT: ${{ runner.temp }}\crystal-environment
+      CRYSTAL_DOWNLOAD_ROOT: ${{ runner.temp }}\crystal-downloads
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+
+      - name: Bootstrap locked toolchain
+        shell: powershell
+        run: ./tools/bootstrap-environment.ps1 -InstallRoot $env:CRYSTAL_ENV_ROOT -DownloadRoot $env:CRYSTAL_DOWNLOAD_ROOT
+
+      - name: Locate Git for Windows
+        shell: powershell
+        run: |
+          $git = (Get-Command git.exe).Source
+          $gitRoot = Split-Path (Split-Path $git -Parent) -Parent
+          "CRYSTAL_GIT_ROOT=$gitRoot" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Check component policy
+        shell: powershell
+        run: ./tools/check-components.ps1
+
+      - name: Configure and test Debug
+        shell: powershell
+        run: |
+          Set-ExecutionPolicy -Scope Process Bypass -Force
+          . ./scripts/env.ps1
+          cmake --preset windows-x64-debug
+          cmake --build --preset windows-x64-debug
+          ctest --preset windows-x64-debug
+
+      - name: Configure and test Release
+        shell: powershell
+        run: |
+          Set-ExecutionPolicy -Scope Process Bypass -Force
+          . ./scripts/env.ps1
+          cmake --preset windows-x64-release
+          cmake --build --preset windows-x64-release
+          ctest --preset windows-x64-release
+
+      - name: Verify reproducible Release binary
+        shell: powershell
+        run: |
+          Set-ExecutionPolicy -Scope Process Bypass -Force
+          . ./scripts/env.ps1
+          $exe = 'build\windows-x64-release\crystal-cpp-ide.exe'
+          $first = (Get-FileHash -Algorithm SHA256 -LiteralPath $exe).Hash
+          cmake --build --preset windows-x64-release --clean-first
+          $second = (Get-FileHash -Algorithm SHA256 -LiteralPath $exe).Hash
+          if ($first -ne $second) {
+            throw "Release binary is not reproducible: $first != $second"
+          }
+
+      - name: Verify installed binary has no development DLL dependency
+        shell: powershell
+        run: |
+          Set-ExecutionPolicy -Scope Process Bypass -Force
+          . ./scripts/env.ps1
+          cmake --install build/windows-x64-release --prefix out/ci-install
+          $imports = & "$env:CRYSTAL_MINGW_ROOT\bin\objdump.exe" -p out/ci-install/bin/crystal-cpp-ide.exe | Select-String 'DLL Name'
+          $forbidden = $imports | Select-String -Pattern 'libgcc|libstdc\+\+|libwinpthread'
+          if ($forbidden) {
+            throw "Development runtime DLL dependency detected: $forbidden"
+          }
+          & out/ci-install/bin/crystal-cpp-ide.exe --version
+
+      - name: Check Git whitespace
+        shell: powershell
+        run: git diff --check

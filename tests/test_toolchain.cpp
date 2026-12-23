@@ -1,31 +1,108 @@
 #include "test.hpp"
 
-#include "redpanda/workbench/toolchain.hpp"
+#include "crystal/ide/toolchain.hpp"
 
+#include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <string>
 
 RP_TEST("toolchain") {
-    const auto info = redpanda::workbench::probe_toolchain(
-        std::filesystem::path(REDPANDA_TEST_MINGW_ROOT));
+    const auto info = crystal::ide::probe_toolchain(
+        std::filesystem::path(CRYSTAL_TEST_MINGW_ROOT));
     RP_REQUIRE(info.ready());
     RP_REQUIRE(info.gcc.has_value());
     RP_REQUIRE(info.gxx.has_value());
     RP_REQUIRE(info.gcc_version.find("16.2.0") != std::string::npos);
     RP_REQUIRE(info.gxx_version.find("16.2.0") != std::string::npos);
     RP_REQUIRE(info.target.find("x86_64") != std::string::npos);
+    RP_REQUIRE(info.gdbserver.has_value());
+    RP_REQUIRE(info.windres.has_value());
+    RP_REQUIRE(info.complete());
     for (const auto& error : info.probe_errors) {
         RP_REQUIRE(error.find("fatal error") == std::string::npos);
         RP_REQUIRE(error.find("no input files") == std::string::npos);
     }
 
-    const std::string json = redpanda::workbench::toolchain_json(info);
+    const std::string json = crystal::ide::toolchain_json(info);
     RP_REQUIRE(json.find("\"ready\": true") != std::string::npos);
     RP_REQUIRE(json.find("16.2.0") != std::string::npos);
     RP_REQUIRE(json.find("x86_64") != std::string::npos);
 
-    const auto missing = redpanda::workbench::probe_toolchain(
+    const auto missing = crystal::ide::probe_toolchain(
         std::filesystem::temp_directory_path() / L"missing-toolchain-7f4692");
     RP_REQUIRE(!missing.ready());
-    RP_REQUIRE_EQ(missing.missing_tools.size(), std::size_t{4});
+    RP_REQUIRE_EQ(missing.missing_tools.size(), std::size_t{6});
+
+    crystal::ide::ToolchainInfo special;
+    special.root = std::filesystem::path(L"工具链 根目录");
+    special.gcc_version = std::string("16.2.0\x01中文") + static_cast<char>(0xFF);
+    const std::string special_json = crystal::ide::toolchain_json(special);
+    RP_REQUIRE(special_json.find("\\u0001") != std::string::npos);
+    RP_REQUIRE(special_json.find("中文") != std::string::npos);
+    RP_REQUIRE(special_json.find("\\ufffd") != std::string::npos);
+    RP_REQUIRE(special_json.find('\x01') == std::string::npos);
+
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    const std::filesystem::path registry_directory =
+        std::filesystem::temp_directory_path() / (L"crystal-registry-测试-" + std::to_wstring(stamp));
+    std::filesystem::create_directories(registry_directory);
+    const std::filesystem::path registry_path = registry_directory / L"工具链.json";
+
+    crystal::ide::ToolchainRegistry registry;
+    std::string error;
+    RP_REQUIRE(registry.load_from_file(registry_path, error));
+    auto bundled = crystal::ide::create_toolchain_definition(
+        "bundled-mingw",
+        "Bundled MinGW",
+        std::filesystem::path(CRYSTAL_TEST_MINGW_ROOT),
+        crystal::ide::ToolchainSource::bundled);
+    RP_REQUIRE(registry.add_or_update(std::move(bundled), false, error));
+    RP_REQUIRE_EQ(registry.default_toolchain_id(), std::string("bundled-mingw"));
+    RP_REQUIRE(registry.save_to_file(registry_path, error));
+
+    crystal::ide::ToolchainRegistry loaded;
+    RP_REQUIRE(loaded.load_from_file(registry_path, error));
+    const auto* loaded_bundled = loaded.find("bundled-mingw");
+    RP_REQUIRE(loaded_bundled != nullptr);
+    RP_REQUIRE(loaded_bundled->probe.complete());
+    RP_REQUIRE_EQ(loaded_bundled->profiles.size(), std::size_t{2});
+    const std::filesystem::path bundled_root = loaded_bundled->root;
+
+    auto user = crystal::ide::create_toolchain_definition(
+        "user-mingw",
+        "User MinGW",
+        bundled_root,
+        crystal::ide::ToolchainSource::user);
+    RP_REQUIRE(loaded.add_or_update(std::move(user), false, error));
+    RP_REQUIRE(loaded.select_default("user-mingw", error));
+    RP_REQUIRE(loaded.set_enabled("bundled-mingw", false, error));
+    RP_REQUIRE(loaded.save_to_file(registry_path, error));
+
+    crystal::ide::ToolchainRegistry persisted;
+    RP_REQUIRE(persisted.load_from_file(registry_path, error));
+    RP_REQUIRE_EQ(persisted.default_toolchain_id(), std::string("user-mingw"));
+    RP_REQUIRE(!persisted.find("bundled-mingw")->enabled);
+
+    auto illegal_replacement = crystal::ide::create_toolchain_definition(
+        "bundled-mingw",
+        "Hijack",
+        bundled_root,
+        crystal::ide::ToolchainSource::user);
+    RP_REQUIRE(!persisted.add_or_update(
+        std::move(illegal_replacement), true, error));
+    RP_REQUIRE(persisted.remove("bundled-mingw", error) == false);
+    RP_REQUIRE(persisted.remove("user-mingw", error));
+    RP_REQUIRE(persisted.default_toolchain_id().empty());
+
+    {
+        std::ofstream broken(registry_path, std::ios::binary | std::ios::trunc);
+        broken << "{broken json";
+    }
+    crystal::ide::ToolchainRegistry invalid;
+    RP_REQUIRE(!invalid.load_from_file(registry_path, error));
+    RP_REQUIRE(!error.empty());
+
+    std::error_code ignored;
+    std::filesystem::remove_all(registry_directory, ignored);
 }

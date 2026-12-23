@@ -1,17 +1,18 @@
 #include "test.hpp"
 
-#include "redpanda/workbench/compiler.hpp"
+#include "crystal/ide/compiler.hpp"
 
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
 
-using redpanda::workbench::BuildConfiguration;
-using redpanda::workbench::BuildRequest;
-using redpanda::workbench::CompilerService;
-using redpanda::workbench::ProgramRunner;
-using redpanda::workbench::RunRequest;
+using crystal::ide::BuildConfiguration;
+using crystal::ide::BuildRequest;
+using crystal::ide::CompilerService;
+using crystal::ide::ProgramRunner;
+using crystal::ide::RunRequest;
 
 namespace {
 
@@ -19,7 +20,7 @@ std::filesystem::path make_test_directory() {
     const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
     const std::filesystem::path directory =
         std::filesystem::temp_directory_path()
-        / (L"redpanda workbench 测试-" + std::to_wstring(stamp));
+        / (L"crystal cpp ide 测试-" + std::to_wstring(stamp));
     std::filesystem::create_directories(directory);
     return directory;
 }
@@ -28,6 +29,11 @@ void write_file(const std::filesystem::path& path, const std::string& content) {
     std::ofstream output(path, std::ios::binary);
     output << content;
     RP_REQUIRE(output.good());
+}
+
+std::string read_file(const std::filesystem::path& path) {
+    std::ifstream input(path, std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(input), {});
 }
 
 }  // namespace
@@ -47,7 +53,7 @@ RP_TEST("compiler") {
     BuildRequest build_request;
     build_request.source = source;
     build_request.output = executable;
-    build_request.compiler = std::filesystem::path(REDPANDA_TEST_CXX_COMPILER);
+    build_request.compiler = std::filesystem::path(CRYSTAL_TEST_CXX_COMPILER);
     build_request.configuration = BuildConfiguration::release;
     const auto build = CompilerService::build(build_request);
     RP_REQUIRE(build.error_message.find("error") == std::string::npos);
@@ -88,7 +94,7 @@ RP_TEST("compiler") {
         "int main(void) { puts(\"hello from C\"); return 0; }\n");
     build_request.source = c_source;
     build_request.output = c_output;
-    build_request.compiler = std::filesystem::path(REDPANDA_TEST_C_COMPILER);
+    build_request.compiler = std::filesystem::path(CRYSTAL_TEST_C_COMPILER);
     const auto c_build = CompilerService::build(build_request);
     RP_REQUIRE(c_build.success);
     RP_REQUIRE(std::filesystem::is_regular_file(c_output));
@@ -99,6 +105,105 @@ RP_TEST("compiler") {
     RP_REQUIRE(c_run.started);
     RP_REQUIRE_EQ(c_run.exit_code, 0);
     RP_REQUIRE(c_run.standard_output.find("hello from C") != std::string::npos);
+
+    const std::filesystem::path protected_source = directory / "protected.cpp";
+    write_file(protected_source, "int main() { return 0; }\n");
+    const std::string protected_contents = read_file(protected_source);
+    build_request.source = protected_source;
+    build_request.output = protected_source;
+    build_request.compiler = std::filesystem::path(CRYSTAL_TEST_CXX_COMPILER);
+    const auto same_file = CompilerService::build(build_request);
+    RP_REQUIRE(!same_file.success);
+    RP_REQUIRE(same_file.error_message.find("must not refer") != std::string::npos);
+    RP_REQUIRE_EQ(read_file(protected_source), protected_contents);
+
+    const std::filesystem::path hard_link = directory / "protected-alias.exe";
+    std::error_code hard_link_error;
+    std::filesystem::create_hard_link(protected_source, hard_link, hard_link_error);
+    RP_REQUIRE(!hard_link_error);
+    build_request.output = hard_link;
+    const auto hard_link_result = CompilerService::build(build_request);
+    RP_REQUIRE(!hard_link_result.success);
+    RP_REQUIRE_EQ(read_file(protected_source), protected_contents);
+
+    const std::filesystem::path header_directory = directory / "项目 src";
+    std::filesystem::create_directories(header_directory);
+    write_file(header_directory / "local.h", "#define LOCAL_ANSWER 42\n");
+    const std::filesystem::path header_source = header_directory / "header-main.cpp";
+    write_file(
+        header_source,
+        "#include \"local.h\"\n"
+        "int main() { return LOCAL_ANSWER == 42 ? 0 : 1; }\n");
+    const std::filesystem::path header_output = directory / "header-with-workdir.exe";
+    build_request.source = header_source;
+    build_request.output = header_output;
+    build_request.working_directory = directory;
+    const auto header_build = CompilerService::build(build_request);
+    RP_REQUIRE(header_build.success);
+    const auto header_run = ProgramRunner::run(RunRequest{
+        .executable = header_output,
+        .working_directory = directory,
+    });
+    RP_REQUIRE(header_run.started);
+    RP_REQUIRE_EQ(header_run.exit_code, 0);
+
+    const std::filesystem::path debug_path_source = header_directory / "debug-path.cpp";
+    const std::filesystem::path debug_path_output = directory / "debug-path.exe";
+    write_file(
+        debug_path_source,
+        "#include <iostream>\n"
+        "int main() { std::cout << __FILE__; return 0; }\n");
+    build_request.source = debug_path_source;
+    build_request.output = debug_path_output;
+    build_request.configuration = BuildConfiguration::debug;
+    const auto debug_path_build = CompilerService::build(build_request);
+    RP_REQUIRE(debug_path_build.success);
+    const auto debug_path_run = ProgramRunner::run(RunRequest{
+        .executable = debug_path_output,
+        .working_directory = directory,
+    });
+    RP_REQUIRE(debug_path_run.started);
+    RP_REQUIRE_EQ(debug_path_run.exit_code, 0);
+    RP_REQUIRE(
+        debug_path_run.standard_output.find("crystal-cpp-ide-")
+        == std::string::npos);
+    RP_REQUIRE(
+        debug_path_run.standard_output.find("debug-path.cpp") != std::string::npos);
+
+    write_file(
+        header_directory / "bad_header.h",
+        "inline int broken_header() {\n"
+        "    int value = 1\n"
+        "    return value;\n"
+        "}\n");
+    const std::filesystem::path bad_header_source = header_directory / "bad-main.cpp";
+    write_file(
+        bad_header_source,
+        "#include \"bad_header.h\"\n"
+        "int main() { return broken_header(); }\n");
+    build_request.source = bad_header_source;
+    build_request.output = directory / "bad-header.exe";
+    const auto bad_header = CompilerService::build(build_request);
+    RP_REQUIRE(!bad_header.success);
+    bool header_diagnostic_found = false;
+    for (const auto& diagnostic : bad_header.diagnostics) {
+        if (diagnostic.file.ends_with("bad_header.h") && diagnostic.line == 3U) {
+            header_diagnostic_found = true;
+        }
+    }
+    RP_REQUIRE(header_diagnostic_found);
+
+    const std::filesystem::path huge_source = directory / "huge.cpp";
+    write_file(huge_source, "int main() { return 0; }\n");
+    std::error_code resize_error;
+    std::filesystem::resize_file(huge_source, 64U * 1024U * 1024U + 1U, resize_error);
+    RP_REQUIRE(!resize_error);
+    build_request.source = huge_source;
+    build_request.output = directory / "huge.exe";
+    build_request.working_directory.clear();
+    const auto huge = CompilerService::build(build_request);
+    RP_REQUIRE(!huge.success);
+    RP_REQUIRE(huge.error_message.find("64 MiB") != std::string::npos);
 
     std::error_code ignored;
     std::filesystem::remove_all(directory, ignored);

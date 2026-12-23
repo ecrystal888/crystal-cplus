@@ -15,7 +15,7 @@
         "BUILD_TESTING": "ON",
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
         "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchains/mingw-w64.cmake",
-        "REDPANDA_ENABLE_WERROR": "ON"
+        "CRYSTAL_ENABLE_WERROR": "ON"
       }
     },
     {

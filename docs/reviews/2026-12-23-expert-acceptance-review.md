@@ -62,7 +62,7 @@
 
 #### P0-01 输出路径可覆盖源文件
 
-- 位置：`src/driver/compiler.cpp:129-130`、`src/driver/compiler.cpp:237`。
+- 位置：`src/workbench/compiler.cpp:129-130`、`src/workbench/compiler.cpp:237`。
 - 现象：`source` 和 `output` 指向同一路径时未拒绝；编译成功后发布产物覆盖源码。
 - 影响：用户数据不可恢复地丢失，属于数据安全阻断。
 - 修复要求：在构建前按最终路径、文件 ID、符号链接和硬链接关系统一判重；拒绝任何同一文件别名；添加源文件保护回归测试。
@@ -88,8 +88,8 @@
 
 ### 4.3 P2：架构和治理债务
 
-- **职责命名冲突**：`src/driver/` 在 `AGENTS.md` 中预留给自研编译器驱动层，当前却存放工作台外部工具链编排。应拆为 `src/workbench/{process,toolchain,build}`，自研编译器另设 `src/compiler/{driver,frontend,ir,opt,backend}`。
-- **两条产品线未正式分开**：PRD 把实现新编译器列为非目标，而 `AGENT.md`/`AGENTS.md` 的文件使命包含重构 C++ 编译器。应拆成 RedPanda Workbench 与 RedPanda Compiler 两条产品线，经结构化 `CompilerToolchain` 接口连接，分别版本化和验收。
+- **职责命名冲突**：`src/workbench/` 在 `AGENTS.md` 中预留给自研编译器驱动层，当前却存放工作台外部工具链编排。应拆为 `src/workbench/{process,toolchain,build}`，自研编译器另设 `src/compiler/{driver,frontend,ir,opt,backend}`。
+- **两条产品线未正式分开**：PRD 把实现新编译器列为非目标，而 `AGENT.md`/`AGENTS.md` 的文件使命包含重构 C++ 编译器。应拆成 Crystal C++ IDE 与 RedPanda Compiler 两条产品线，经结构化 `CompilerToolchain` 接口连接，分别版本化和验收。
 - **FR-04 仍是原型**：没有持久化编译集、用户增删改、禁用/重新探测、GDB Server、windres、跨机器选择和通用 Adapter。
 - **诊断协议仍脆弱**：英文正则只覆盖带行列文本，缺少稳定诊断 ID；工具链 JSON 手写转义未完整覆盖控制字符和非法 UTF-8。
 - **治理自动化不足**：没有 Windows CI；组件检查只比较清单与上游，不校验已安装文件哈希；验证记录没有强制 Git SHA、完整命令和产物哈希模板。

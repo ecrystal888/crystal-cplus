@@ -1,10 +1,10 @@
-#include "redpanda/workbench/diagnostics.hpp"
+#include "crystal/ide/diagnostics.hpp"
 
 #include <charconv>
 #include <regex>
 #include <sstream>
 
-namespace redpanda::workbench {
+namespace crystal::ide {
 
 namespace {
 
@@ -86,4 +86,4 @@ std::string format_diagnostic(const Diagnostic& diagnostic) {
     return output.str();
 }
 
-}  // namespace redpanda::workbench
+}  // namespace crystal::ide

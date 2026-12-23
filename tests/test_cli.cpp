@@ -1,14 +1,14 @@
 #include "test.hpp"
 
-#include "redpanda/workbench/process.hpp"
+#include "crystal/ide/process.hpp"
 
 #include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <string>
 
-using redpanda::workbench::ProcessRequest;
-using redpanda::workbench::ProcessRunner;
+using crystal::ide::ProcessRequest;
+using crystal::ide::ProcessRunner;
 
 namespace {
 
@@ -20,7 +20,7 @@ std::string path_to_utf8(const std::filesystem::path& path) {
 }  // namespace
 
 RP_TEST("cli") {
-    const std::filesystem::path cli(REDPANDA_TEST_CLI);
+    const std::filesystem::path cli(CRYSTAL_TEST_CLI);
     const auto version = ProcessRunner::run(ProcessRequest{
         .executable = cli,
         .arguments = {"--version"},
@@ -28,11 +28,21 @@ RP_TEST("cli") {
     });
     RP_REQUIRE(version.started);
     RP_REQUIRE_EQ(version.exit_code, 0);
-    RP_REQUIRE(version.standard_output.find("redpanda-workbench 0.1.0") != std::string::npos);
+    RP_REQUIRE(version.standard_output.find("crystal-cpp-ide 0.2.0") != std::string::npos);
+
+    const auto invalid_timeout = ProcessRunner::run(ProcessRequest{
+        .executable = cli,
+        .arguments = {"build", "unused.cpp", "--output", "unused.exe", "--timeout", "4294967296"},
+        .timeout_milliseconds = 10U * 1000U,
+    });
+    RP_REQUIRE(invalid_timeout.started);
+    RP_REQUIRE_EQ(invalid_timeout.exit_code, 2);
+    RP_REQUIRE(
+        invalid_timeout.standard_error.find("non-negative integer") != std::string::npos);
 
     const auto toolchain = ProcessRunner::run(ProcessRequest{
         .executable = cli,
-        .arguments = {"toolchain", "--root", REDPANDA_TEST_MINGW_ROOT, "--json"},
+        .arguments = {"toolchain", "--root", CRYSTAL_TEST_MINGW_ROOT, "--json"},
         .timeout_milliseconds = 20U * 1000U,
     });
     RP_REQUIRE(toolchain.started);
@@ -42,7 +52,7 @@ RP_TEST("cli") {
 
     const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
     const std::filesystem::path directory =
-        std::filesystem::temp_directory_path() / (L"redpanda-cli-测试-" + std::to_wstring(stamp));
+        std::filesystem::temp_directory_path() / (L"crystal-cli-测试-" + std::to_wstring(stamp));
     std::filesystem::create_directories(directory);
     const std::filesystem::path source = directory / L"hello 测试.cpp";
     const std::filesystem::path executable = directory / L"hello 测试.exe";
@@ -60,7 +70,7 @@ RP_TEST("cli") {
             "--output",
             path_to_utf8(executable),
             "--compiler",
-            REDPANDA_TEST_CXX_COMPILER,
+            CRYSTAL_TEST_CXX_COMPILER,
             "--config",
             "release",
         },
@@ -78,6 +88,72 @@ RP_TEST("cli") {
     RP_REQUIRE(run.started);
     RP_REQUIRE_EQ(run.exit_code, 0);
     RP_REQUIRE_EQ(run.standard_output, std::string("cli round trip"));
+
+    const std::filesystem::path atomic_executable = directory / L"atomic 测试.exe";
+    const auto compile_run = ProcessRunner::run(ProcessRequest{
+        .executable = cli,
+        .arguments = {
+            "compile-run",
+            path_to_utf8(source),
+            "--output",
+            path_to_utf8(atomic_executable),
+            "--compiler",
+            CRYSTAL_TEST_CXX_COMPILER,
+            "--config",
+            "release",
+        },
+        .timeout_milliseconds = 120U * 1000U,
+    });
+    RP_REQUIRE(compile_run.started);
+    RP_REQUIRE_EQ(compile_run.exit_code, 0);
+    RP_REQUIRE_EQ(compile_run.standard_output, std::string("cli round trip"));
+
+    const std::filesystem::path registry_path = directory / "工具链配置.json";
+    const auto registry_add = ProcessRunner::run(ProcessRequest{
+        .executable = cli,
+        .arguments = {
+            "toolchain", "add",
+            "--config", path_to_utf8(registry_path),
+            "--id", "cli-toolchain",
+            "--name", "CLI Toolchain",
+            "--root", CRYSTAL_TEST_MINGW_ROOT,
+            "--source", "bundled",
+        },
+        .timeout_milliseconds = 30U * 1000U,
+    });
+    RP_REQUIRE(registry_add.started);
+    RP_REQUIRE_EQ(registry_add.exit_code, 0);
+
+    const std::filesystem::path registry_executable = directory / L"registry 测试.exe";
+    const auto registry_build = ProcessRunner::run(ProcessRequest{
+        .executable = cli,
+        .arguments = {
+            "build",
+            path_to_utf8(source),
+            "--output",
+            path_to_utf8(registry_executable),
+            "--toolchain-config",
+            path_to_utf8(registry_path),
+            "--toolchain",
+            "cli-toolchain",
+            "--config",
+            "debug",
+        },
+        .timeout_milliseconds = 120U * 1000U,
+    });
+    RP_REQUIRE(registry_build.started);
+    RP_REQUIRE_EQ(registry_build.exit_code, 0);
+    RP_REQUIRE(std::filesystem::is_regular_file(registry_executable));
+
+    const auto registry_list = ProcessRunner::run(ProcessRequest{
+        .executable = cli,
+        .arguments = {"toolchain", "list", "--config", path_to_utf8(registry_path)},
+        .timeout_milliseconds = 30U * 1000U,
+    });
+    RP_REQUIRE(registry_list.started);
+    RP_REQUIRE_EQ(registry_list.exit_code, 0);
+    RP_REQUIRE(registry_list.standard_output.find("cli-toolchain") != std::string::npos);
+    RP_REQUIRE(registry_list.standard_output.find("default") != std::string::npos);
 
     std::error_code ignored;
     std::filesystem::remove_all(directory, ignored);

@@ -4,7 +4,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace redpanda::workbench::test {
+namespace crystal::ide::test {
 
 struct Test {
     std::string name;
@@ -30,13 +30,13 @@ std::string describe_value(const Value& value) {
     return output.str();
 }
 
-}  // namespace redpanda::workbench::test
+}  // namespace crystal::ide::test
 
 #define RP_TEST_CONCAT_IMPL(a, b) a##b
 #define RP_TEST_CONCAT(a, b) RP_TEST_CONCAT_IMPL(a, b)
 #define RP_TEST(name)                                                            \
     static void RP_TEST_CONCAT(register_test_, __LINE__)();                       \
-    static const ::redpanda::workbench::test::Registrar                          \
+    static const ::crystal::ide::test::Registrar                          \
         RP_TEST_CONCAT(registrar_, __LINE__)(name,                                  \
             &RP_TEST_CONCAT(register_test_, __LINE__));                             \
     static void RP_TEST_CONCAT(register_test_, __LINE__)()
@@ -59,9 +59,9 @@ std::string describe_value(const Value& value) {
             std::ostringstream message;                                           \
             message << __FILE__ << ':' << __LINE__ << ": expected "              \
                     << #expected << " ["                                          \
-                    << ::redpanda::workbench::test::describe_value(expected_value)\
+                    << ::crystal::ide::test::describe_value(expected_value)\
                     << "] to equal " << #actual << " ["                         \
-                    << ::redpanda::workbench::test::describe_value(actual_value)\
+                    << ::crystal::ide::test::describe_value(actual_value)\
                     << ']';                                                       \
             throw std::runtime_error(message.str());                              \
         }                                                                         \

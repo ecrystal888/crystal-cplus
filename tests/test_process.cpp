@@ -1,13 +1,35 @@
 #include "test.hpp"
 
-#include "redpanda/workbench/process.hpp"
+#include "crystal/ide/process.hpp"
 
+#include <atomic>
+#include <chrono>
 #include <filesystem>
+#include <fstream>
+#include <memory>
+#include <mutex>
 #include <string>
+#include <thread>
 
-using redpanda::workbench::ProcessRequest;
-using redpanda::workbench::ProcessRunner;
-using redpanda::workbench::quote_windows_argument;
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
+using crystal::ide::ProcessRequest;
+using crystal::ide::ProcessRunner;
+using crystal::ide::ProcessInputBuffer;
+using crystal::ide::ProcessResult;
+using crystal::ide::ProcessTerminationReason;
+using crystal::ide::quote_windows_argument;
+
+namespace {
+
+std::string path_utf8(const std::filesystem::path& path) {
+    const std::u8string value = path.u8string();
+    return std::string(value.begin(), value.end());
+}
+
+}  // namespace
 
 RP_TEST("process") {
     RP_REQUIRE_EQ(quote_windows_argument(L"plain"), std::wstring(L"plain"));
@@ -19,7 +41,7 @@ RP_TEST("process") {
         std::wstring(L"\"path with space\\\\\""));
 
     const ProcessRequest echo_request{
-        .executable = std::filesystem::path(REDPANDA_TEST_CMAKE),
+        .executable = std::filesystem::path(CRYSTAL_TEST_CMAKE),
         .arguments = {"-E", "echo", "hello from process runner"},
         .timeout_milliseconds = 10U * 1000U,
     };
@@ -27,10 +49,29 @@ RP_TEST("process") {
     RP_REQUIRE(echo.started);
     RP_REQUIRE(!echo.timed_out);
     RP_REQUIRE_EQ(echo.exit_code, 0);
+    RP_REQUIRE(
+        echo.termination_reason == ProcessTerminationReason::exited);
     RP_REQUIRE(echo.standard_output.find("hello from process runner") != std::string::npos);
 
+    std::mutex stream_mutex;
+    std::string streamed_output;
+    const auto streamed = ProcessRunner::run(ProcessRequest{
+        .executable = std::filesystem::path(CRYSTAL_TEST_CMAKE),
+        .arguments = {"-E", "echo", "streamed callback"},
+        .on_standard_output = [&stream_mutex, &streamed_output](std::string_view chunk) {
+            const std::lock_guard lock(stream_mutex);
+            streamed_output.append(chunk);
+        },
+        .timeout_milliseconds = 10U * 1000U,
+    });
+    RP_REQUIRE(streamed.started);
+    {
+        const std::lock_guard lock(stream_mutex);
+        RP_REQUIRE(streamed_output.find("streamed callback") != std::string::npos);
+    }
+
     ProcessRequest input_request{
-        .executable = std::filesystem::path(REDPANDA_TEST_CMAKE),
+        .executable = std::filesystem::path(CRYSTAL_TEST_CMAKE),
         .arguments = {"-E", "cat"},
         .standard_input = "input through stdin\n",
         .timeout_milliseconds = 10U * 1000U,
@@ -40,17 +81,58 @@ RP_TEST("process") {
     RP_REQUIRE_EQ(input.exit_code, 0);
     RP_REQUIRE_EQ(input.standard_output, std::string("input through stdin\n"));
 
+    auto input_stream = std::make_shared<ProcessInputBuffer>();
+    ProcessResult streamed_input;
+    std::jthread input_worker([&streamed_input, input_stream]() {
+        streamed_input = ProcessRunner::run(ProcessRequest{
+            .executable = std::filesystem::path(CRYSTAL_TEST_CMAKE),
+            .arguments = {"-E", "cat"},
+            .input_stream = input_stream,
+            .timeout_milliseconds = 10U * 1000U,
+        });
+    });
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    RP_REQUIRE(input_stream->write("incremental "));
+    RP_REQUIRE(input_stream->write("input\n"));
+    input_stream->close();
+    input_worker.join();
+    RP_REQUIRE(streamed_input.started);
+    RP_REQUIRE_EQ(streamed_input.exit_code, 0);
+    RP_REQUIRE_EQ(streamed_input.standard_output, std::string("incremental input\n"));
+
     ProcessRequest timeout_request{
-        .executable = std::filesystem::path(REDPANDA_TEST_CMAKE),
+        .executable = std::filesystem::path(CRYSTAL_TEST_CMAKE),
         .arguments = {"-E", "sleep", "5"},
         .timeout_milliseconds = 150U,
     };
     const auto timeout = ProcessRunner::run(timeout_request);
     RP_REQUIRE(timeout.started);
     RP_REQUIRE(timeout.timed_out);
+    RP_REQUIRE(
+        timeout.termination_reason == ProcessTerminationReason::timed_out);
+
+    const auto cancellation = std::make_shared<std::atomic_bool>(false);
+    ProcessResult cancelled;
+    std::jthread cancel_worker([&cancelled, cancellation]() {
+        cancelled = ProcessRunner::run(ProcessRequest{
+            .executable = std::filesystem::path(CRYSTAL_TEST_CMAKE),
+            .arguments = {"-E", "sleep", "30"},
+            .cancellation = cancellation,
+            .timeout_milliseconds = 60U * 1000U,
+        });
+    });
+    std::this_thread::sleep_for(std::chrono::milliseconds(150));
+    const auto cancel_started = std::chrono::steady_clock::now();
+    cancellation->store(true);
+    cancel_worker.join();
+    const auto cancel_elapsed = std::chrono::steady_clock::now() - cancel_started;
+    RP_REQUIRE(cancelled.started);
+    RP_REQUIRE(
+        cancelled.termination_reason == ProcessTerminationReason::cancelled);
+    RP_REQUIRE(cancel_elapsed < std::chrono::seconds(2));
 
     ProcessRequest truncation_request{
-        .executable = std::filesystem::path(REDPANDA_TEST_CMAKE),
+        .executable = std::filesystem::path(CRYSTAL_TEST_CMAKE),
         .arguments = {"-E", "echo", "01234567890123456789"},
         .timeout_milliseconds = 10U * 1000U,
         .max_output_bytes = 8,
@@ -65,4 +147,57 @@ RP_TEST("process") {
     });
     RP_REQUIRE(!missing.started);
     RP_REQUIRE(!missing.error_message.empty());
+
+    const auto relative = ProcessRunner::run(ProcessRequest{
+        .executable = std::filesystem::path(L"cmake.exe"),
+    });
+    RP_REQUIRE(!relative.started);
+    RP_REQUIRE(
+        relative.error_message.find("absolute path") != std::string::npos);
+
+#ifdef _WIN32
+    HANDLE inherited_candidate = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    RP_REQUIRE(inherited_candidate != nullptr);
+    RP_REQUIRE(
+        SetHandleInformation(inherited_candidate, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) != 0);
+    const auto handle_probe = ProcessRunner::run(ProcessRequest{
+        .executable = std::filesystem::path(CRYSTAL_TEST_HANDLE_PROBE),
+        .arguments = {
+            std::to_string(reinterpret_cast<std::uintptr_t>(inherited_candidate)),
+        },
+        .timeout_milliseconds = 10U * 1000U,
+    });
+    CloseHandle(inherited_candidate);
+    RP_REQUIRE(handle_probe.started);
+    RP_REQUIRE_EQ(handle_probe.exit_code, 0);
+
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    const std::filesystem::path tree_directory =
+        std::filesystem::temp_directory_path() / (L"crystal-tree-probe-" + std::to_wstring(stamp));
+    std::filesystem::create_directories(tree_directory);
+    const std::filesystem::path pid_file = tree_directory / "grandchild.pid";
+    const auto tree = ProcessRunner::run(ProcessRequest{
+        .executable = std::filesystem::path(CRYSTAL_TEST_TREE_PROBE),
+        .arguments = {"tree-parent", path_utf8(pid_file)},
+        .timeout_milliseconds = 10U * 1000U,
+    });
+    RP_REQUIRE(tree.started);
+    RP_REQUIRE_EQ(tree.exit_code, 0);
+    std::ifstream pid_input(pid_file);
+    unsigned long grandchild_pid = 0;
+    pid_input >> grandchild_pid;
+    RP_REQUIRE(grandchild_pid != 0);
+    HANDLE grandchild = OpenProcess(
+        SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
+        FALSE,
+        static_cast<DWORD>(grandchild_pid));
+    if (grandchild != nullptr) {
+        RP_REQUIRE_EQ(WaitForSingleObject(grandchild, 1000U), WAIT_OBJECT_0);
+        CloseHandle(grandchild);
+    } else {
+        RP_REQUIRE_EQ(GetLastError(), static_cast<DWORD>(ERROR_INVALID_PARAMETER));
+    }
+    std::error_code ignored;
+    std::filesystem::remove_all(tree_directory, ignored);
+#endif
 }

@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-namespace redpanda::workbench::test {
+namespace crystal::ide::test {
 namespace {
 std::vector<Test>& registry() {
     static std::vector<Test> tests;
@@ -16,13 +16,13 @@ std::vector<Test>& registry() {
 void register_test(std::string name, void (*function)()) {
     registry().push_back(Test{std::move(name), function});
 }
-}  // namespace redpanda::workbench::test
+}  // namespace crystal::ide::test
 
 int main(int argc, char* argv[]) {
     const std::string requested = argc > 1 ? argv[1] : "";
     std::size_t executed = 0;
     std::size_t failed = 0;
-    for (const auto& test : redpanda::workbench::test::registry()) {
+    for (const auto& test : crystal::ide::test::registry()) {
         if (!requested.empty() && test.name != requested) {
             continue;
         }

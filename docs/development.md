@@ -12,6 +12,17 @@
 
 这些版本、官方来源和内容哈希记录在 `config/components.lock.json`。
 
+首次配置新机器时，可显式执行锁定版本引导脚本：
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass `
+  -File .\tools\bootstrap-environment.ps1 `
+  -InstallRoot O:\environment `
+  -DownloadRoot .\downloads
+```
+
+脚本会按清单校验 SHA-256 后安装 GCC/MinGW、CMake 和 Ninja，不在构建期间自动下载。
+
 ## 进入开发环境
 
 在 PowerShell 中执行：
@@ -23,9 +34,11 @@ Set-ExecutionPolicy -Scope Process Bypass
 
 `Set-ExecutionPolicy` 只影响当前 PowerShell 进程。脚本只修改当前 PowerShell 会话，不写用户环境变量。可用以下环境变量覆盖默认目录：
 
-- `REDPANDA_MINGW_ROOT`
-- `REDPANDA_CMAKE_ROOT`
-- `REDPANDA_NINJA_ROOT`
+- `CRYSTAL_MINGW_ROOT`
+- `CRYSTAL_CMAKE_ROOT`
+- `CRYSTAL_NINJA_ROOT`
+- `CRYSTAL_GIT_ROOT`
+- `CRYSTAL_GH_ROOT`
 
 ## 配置、构建和测试
 
@@ -48,16 +61,40 @@ ctest --preset windows-x64-release
 ## 命令行
 
 ```powershell
-.\build\windows-x64-debug\redpanda-workbench.exe toolchain --root O:\environment\mingw64
-.\build\windows-x64-debug\redpanda-workbench.exe toolchain --root O:\environment\mingw64 --json
+.\build\windows-x64-debug\crystal-cpp-ide.exe toolchain --root O:\environment\mingw64
+.\build\windows-x64-debug\crystal-cpp-ide.exe toolchain --root O:\environment\mingw64 --json
 
-.\build\windows-x64-debug\redpanda-workbench.exe build samples\hello.cpp `
+.\build\windows-x64-debug\crystal-cpp-ide.exe build samples\hello.cpp `
   --output out\hello.exe --config release --compiler O:\environment\mingw64\bin\g++.exe
 
-.\build\windows-x64-debug\redpanda-workbench.exe run out\hello.exe
+.\build\windows-x64-debug\crystal-cpp-ide.exe run out\hello.exe
+
+.\build\windows-x64-debug\crystal-cpp-ide.exe compile-run samples\hello.cpp `
+  --output out\hello-atomic.exe --compiler O:\environment\mingw64\bin\g++.exe `
+  --config release --run-arg Crystal
 ```
 
 编译器参数中的 `--` 之后内容会作为独立参数传递，不经过 shell 拼接。
+
+## 工具链注册表
+
+```powershell
+$config = '.crystal\toolchains.json'
+.\build\windows-x64-debug\crystal-cpp-ide.exe toolchain add `
+  --config $config --id bundled --name 'Bundled MinGW' `
+  --root O:\environment\mingw64 --source bundled
+.\build\windows-x64-debug\crystal-cpp-ide.exe toolchain list --config $config
+.\build\windows-x64-debug\crystal-cpp-ide.exe toolchain discover --config $config
+.\build\windows-x64-debug\crystal-cpp-ide.exe build samples\hello.cpp `
+  --output out\registered.exe --toolchain-config $config --toolchain bundled `
+  --config release
+```
+
+注册表区分 `bundled`、`user`、`discovered` 来源；发现项不能覆盖内置项，内置项只能停用不能删除。
+
+## Windows CI
+
+`.github/workflows/ci.yml` 在 Windows runner 上执行锁定工具链引导、最新版检查、Debug/Release 构建与测试、Release 哈希复现、安装后 DLL 依赖检查和 Git 空白检查。
 
 ## 最新组件检查
 

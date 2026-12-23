@@ -6,7 +6,7 @@
 #include <string_view>
 #include <vector>
 
-namespace redpanda::workbench {
+namespace crystal::ide {
 
 enum class DiagnosticSeverity {
     fatal_error,
@@ -27,4 +27,4 @@ struct Diagnostic {
 [[nodiscard]] std::string severity_name(DiagnosticSeverity severity);
 [[nodiscard]] std::string format_diagnostic(const Diagnostic& diagnostic);
 
-}  // namespace redpanda::workbench
+}  // namespace crystal::ide

@@ -32,7 +32,7 @@
 | compiler | Passed | Passed | 真实 C/C++ GCC 构建、中文和空格路径、运行、错误行号 |
 | cli | Passed | Passed | 版本、toolchain JSON、中文路径 build/run 往返 |
 
-两个配置均为 5/5 通过。Release 安装产物位于 `out/install`，安装后的 `redpanda-workbench.exe --version` 返回 `0.1.0`。
+两个配置均为 5/5 通过。Release 安装产物位于 `out/install`，安装后的 `crystal-cpp-ide.exe --version` 返回 `0.1.0`。
 
 ## 手工验收
 

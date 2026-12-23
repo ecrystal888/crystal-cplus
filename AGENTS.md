@@ -1,6 +1,6 @@
 # 开发规则
 
-本文件是仓库内所有开发任务的默认规则，适用于人工开发、Codex 会话和 GitHub MCP 操作。现有 `AGENT.md` 描述项目意图：本地个人研究，自研并重构 C++ 编译器，拥有完整技术栈，组件保持可更新。本文件把该意图落实为可检查的工程规则。
+本文件是仓库内所有开发任务的默认规则，适用于人工开发、Codex 会话和 GitHub MCP 操作。现有 `AGENT.md` 描述本地完整技术栈和 C++ 编译器研究意图；当前实现的独立产品名称为 **Crystal C++ IDE**，编译器研究项目通过结构化工具链接口与其连接。本文件把产品和技术栈意图落实为可检查的工程规则。
 
 ## 1. 总原则
 
@@ -32,16 +32,17 @@
 创建编译器源码后，按职责而不是按课堂章节拆目录。建议边界如下，具体名称可由 ADR 调整：
 
 ```text
-src/driver/            命令行、编译任务、输入输出、宿主环境
-src/frontend/lex/      词法分析
-src/frontend/preprocess/
-src/frontend/parse/    语法分析、语法树、恢复策略
-src/frontend/sema/     名称解析、类型、常量求值、诊断
-src/ir/                与目标无关的中间表示和验证器
-src/opt/               分析、变换、pass 管理
-src/backend/           目标无关接口、寄存器分配、指令选择和发射
-src/backend/x86_64-windows/
-src/runtime/           编译器内置运行支持或目标支持
+src/workbench/          Crystal C++ IDE 的进程、工具链、构建、运行和诊断服务
+src/compiler/driver/    自研编译器命令行和编译任务编排
+src/compiler/frontend/lex/
+src/compiler/frontend/preprocess/
+src/compiler/frontend/parse/
+src/compiler/frontend/sema/
+src/compiler/ir/        与目标无关的中间表示和验证器
+src/compiler/opt/       分析、变换、pass 管理
+src/compiler/backend/   目标无关接口、寄存器分配、指令选择和发射
+src/compiler/backend/x86_64-windows/
+src/compiler/runtime/   编译器内置运行支持或目标支持
 include/               有意公开的稳定头文件
 tests/                 单元、集成、一致性、黄金、差分和模糊测试
 tools/                 可复现的开发与基准工具

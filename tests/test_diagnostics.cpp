@@ -1,10 +1,10 @@
 #include "test.hpp"
 
-#include "redpanda/workbench/diagnostics.hpp"
+#include "crystal/ide/diagnostics.hpp"
 
-using redpanda::workbench::DiagnosticSeverity;
-using redpanda::workbench::format_diagnostic;
-using redpanda::workbench::parse_gcc_diagnostics;
+using crystal::ide::DiagnosticSeverity;
+using crystal::ide::format_diagnostic;
+using crystal::ide::parse_gcc_diagnostics;
 
 RP_TEST("diagnostics") {
     const std::string output =

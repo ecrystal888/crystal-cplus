@@ -1,18 +1,26 @@
-# RedPanda Workbench
+# Crystal C++ IDE
 
-这是依据 [审查报告与系统架构](review-output/01-审查报告与系统架构.md)、[PRD](review-output/02-产品需求文档PRD.md) 和 [开发规则](AGENTS.md) 开始的本地实现。
+Crystal C++ IDE 是依据现有审查报告、PRD 和开发规则建立的 Windows x64 C/C++ 工作台实现。
 
-当前纵向切片对应 PRD 的 FR-04 与 FR-05：
+当前版本为 `0.2.0`，完成了专家验收路线中的 G0—G2 核心工作：
 
-- 结构化探测 GCC/G++、GDB、Make、版本和目标架构；
-- 不经过 shell，按参数列表启动编译器与用户程序；
-- 独立捕获标准流，支持标准输入、超时、输出上限和进程树清理；
-- 解析带 Windows 路径的 GCC 诊断并返回文件、行、列、级别和信息；
-- 提供 `toolchain`、`build`、`run` CLI，支持 Debug/Release 的 C 与 C++ 单文件构建；
-- 用真实 GCC 集成测试覆盖中文、空格路径和编译失败位置。
+- Windows 原生进程执行、三个标准流的显式句柄白名单、Job Object 进程树清理；
+- 实时标准流回调、增量标准输入、协作取消、结构化停止原因；
+- 异步 `BuildTask` 与原子 `CompileAndRunTask`，构建失败绝不执行旧产物；
+- 源/输出文件 ID 判重，禁止硬链接和别名覆盖源文件；
+- 有界源码暂存、随机排他临时目录和 GCC 诊断源位置回映；
+- Debug/Release 单文件构建、`compile-run`、C/C++ 与中文路径；
+- 结构化持久化工具链注册表、来源区分、启停、重新探测、默认选择和独立编译集；
+- GCC/G++、GDB、GDB Server、Make、WinRes 的能力探测；
+- 确定性 Release 链接和自包含 CLI，安装后不依赖 MinGW 运行库 DLL。
 
-这是一条核心切片，不是桌面 GUI 的完成品。编辑器、项目模型、调试会话、问题集和发布包装将在后续 M1 切片接入同一核心服务。
+当前仍是核心与 CLI 阶段，不包含 GUI、项目构建图、GDB/MI 会话和自研 C++ 编译器前端。
 
-开发命令见 [开发说明](docs/development.md)，首个边界决策见 [ADR-0001](docs/adr/0001-workbench-core-slice.md)，本次实际验证记录见 [核心切片验证](docs/verification/2026-12-23-core-slice.md)。
+文档：
 
-专家团队验收与演进路线见 [专家团队审查报告](docs/reviews/2026-12-23-expert-acceptance-review.md)。
+- [开发说明](docs/development.md)
+- [ADR-0001 核心纵向切片](docs/adr/0001-workbench-core-slice.md)
+- [专家团队验收与演进报告](docs/reviews/2026-12-23-expert-acceptance-review.md)
+- [Crystal 0.2.0 G0—G2 验证记录](docs/verification/2026-12-23-crystal-g0-g2.md)
+- [原始行为审查与系统架构](review-output/01-审查报告与系统架构.md)
+- [产品需求文档](review-output/02-产品需求文档PRD.md)
