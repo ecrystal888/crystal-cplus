@@ -184,11 +184,28 @@ TaskSubmission<CompileAndRunTask> TaskScheduler::schedule_compile_and_run(
 TaskSubmission<ProjectBuildTask> TaskScheduler::schedule_project_build(
     ProjectBuildRequest request,
     std::string label) {
-    auto task = std::make_shared<ProjectBuildTask>(std::move(request));
     TaskId id = 0;
     {
         const std::lock_guard lock(state_->mutex);
         id = state_->next_id++;
+    }
+    auto original_callback = request.on_event;
+    request.on_event = [state = state_, id, original_callback = std::move(original_callback)](
+                           TaskPhase phase,
+                           std::string_view message) {
+        publish(state, TaskEvent{
+            .task_id = id,
+            .phase = phase,
+            .status = TaskStatus::running,
+            .message = std::string(message),
+        });
+        if (original_callback) {
+            original_callback(phase, message);
+        }
+    };
+    auto task = std::make_shared<ProjectBuildTask>(std::move(request));
+    {
+        const std::lock_guard lock(state_->mutex);
         state_->entries[id] = std::make_shared<TaskEntry<ProjectBuildTask>>(
             task, TaskKind::project_build, label);
     }

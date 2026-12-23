@@ -560,6 +560,9 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
     if (!build_lock.acquire(project.root, result.error_message)) {
         return result;
     }
+    if (request.on_event) {
+        request.on_event(TaskPhase::preparing, "preparing project build");
+    }
     ToolchainRegistry registry;
     if (!registry.load_from_file(request.toolchain_registry, result.error_message)) {
         return result;
@@ -590,6 +593,11 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
     for (const ProjectTarget& target : project.targets) {
         TargetBuildResult target_result;
         target_result.target_name = target.name;
+        if (request.on_event) {
+            request.on_event(
+                TaskPhase::preparing,
+                "preparing target " + target.name);
+        }
         const std::filesystem::path target_directory = build_root / target.name;
         const std::filesystem::path object_directory = target_directory / "obj";
         if (!ensure_safe_directory(project.root, object_directory, target_result.error_message)) {
@@ -701,7 +709,18 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
                 || previous_target_signature != target_signature;
             if (!needs_compile) {
                 target_result.skipped_units.push_back(source_relative);
+                if (request.on_event) {
+                    request.on_event(
+                        TaskPhase::compiling,
+                        "cached " + target.name + ":" + source_relative);
+                }
                 continue;
+            }
+
+            if (request.on_event) {
+                request.on_event(
+                    TaskPhase::compiling,
+                    "compiling " + target.name + ":" + source_relative);
             }
 
             BuildRequest compile;
@@ -750,6 +769,11 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
             }
             target_result.rebuilt_units.push_back(source_relative);
             any_rebuilt = true;
+            if (request.on_event) {
+                request.on_event(
+                    TaskPhase::compiling,
+                    "compiled " + target.name + ":" + source_relative);
+            }
         }
 
         if (!target_result.error_message.empty()) {
@@ -767,6 +791,11 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
                             || previous_headers_hash != headers.content_hash
                             || previous_target_signature != target_signature;
         if (need_link) {
+            if (request.on_event) {
+                request.on_event(
+                    TaskPhase::linking,
+                    "linking target " + target.name);
+            }
             ProcessRequest link;
             if (target.type == ProjectTargetType::static_library) {
                 const std::filesystem::path ar = toolchain->root / "bin" / "ar.exe";
@@ -822,12 +851,22 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
                 all_success = false;
             } else {
                 previous_linked = true;
+                if (request.on_event) {
+                    request.on_event(
+                        TaskPhase::linking,
+                        "linked target " + target.name);
+                }
             }
         }
 
         if (target_result.error_message.empty()) {
             target_result.success = true;
             target_result.output_file = output_path;
+            if (request.on_event) {
+                request.on_event(
+                    TaskPhase::running,
+                    "target completed " + target.name);
+            }
         }
         Json units = Json::object();
         for (const auto& [source_relative, unit_state] : current_units) {
@@ -850,6 +889,10 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
             target_result.success = false;
             target_result.error_message = "cannot save build state: " + state_error;
             all_success = false;
+        } else if (request.on_event) {
+            request.on_event(
+                TaskPhase::saving_state,
+                "saved state for " + target.name);
         }
         result.targets.push_back(std::move(target_result));
     }

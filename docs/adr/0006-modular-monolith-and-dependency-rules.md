@@ -49,6 +49,7 @@ crystal_workbench (INTERFACE composition facade)
 - CLI 的 build、compile-run、project build 已通过 WorkbenchSession 调度；工具链 profile 解析已从展示层移入 Session。
 - TaskScheduler 已使用有界并发队列，默认上限 min(4, hardware_concurrency)，可显式配置。
 - TaskScheduler 已升级为固定 worker pool；wait_scheduled 与直接 start/wait 分离，排队任务不会抢跑创建线程。
+- ProjectBuildService 通过 TaskPhase 事件报告准备、目标、单元编译/缓存、链接、状态保存和目标完成；Scheduler 自动注入 TaskId。
 
 ## 后续阶段
 

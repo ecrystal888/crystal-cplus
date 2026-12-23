@@ -19,6 +19,7 @@ enum class TaskPhase {
     preparing,
     compiling,
     linking,
+    saving_state,
     running,
     completed,
 };

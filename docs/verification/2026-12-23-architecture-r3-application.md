@@ -2,7 +2,7 @@
 
 - Debug CTest：9/9 通过
 - Release CTest：9/9 通过
-- Release 两次清洁构建 SHA-256：`39BB68A0F81D44023400D8FB93BCAF19CDA755592DFCA5F6F54BEF77FAA46170`
+- Release 两次清洁构建 SHA-256：`A7035E991E830105AAF61067AA59045E248AEDFEDB8C7EE0D6597849B34EF0D2`
 
 ## 新增应用层目标
 
@@ -40,11 +40,12 @@
 - CLI 的 build、compile-run 和 project build 已迁移到 WorkbenchSession/TaskScheduler；这些命令现在通过任务 ID 等待并读取结果。
 - bounded=1 测试证明第一任务 running、第二任务 pending；取消后两者进入 cancelled。
 - fixed worker pool 下项目完成事件正确发布，覆盖 wait 抢跑启动竞争。
+- session 测试观察到项目 preparing、compiling、linking、saving_state、target running 和 terminal completed 阶段事件。
 
 ## 当前边界
 
 - toolchain registry 管理和单程序 run 仍直接调用具体服务，后续可继续收口到应用端口。
 - 固定 worker pool 已替代每任务 worker+monitor 结构；scheduler 销毁时取消活动/等待任务并停止 worker。
-- 事件只有准备/编译/完成阶段，尚未细化为目标、单元、链接和状态保存事件。
+- 项目事件已包含 target、unit、cached/compiled、link、state saved 和 target completed 信息；单文件构建阶段仍较粗。
 - project.cpp 仍约 953 行，尚未拆 build/state/workspace guard。
 - 旧结果 DTO 仍以字符串错误为主，新 API 已提供稳定 ErrorCode，后续逐步迁移。

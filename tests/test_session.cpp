@@ -5,6 +5,7 @@
 #include "crystal/ide/toolchain.hpp"
 #include "crystal/ide/workbench_session.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -28,11 +29,13 @@ namespace {
 bool wait_for_terminal_event(
     TaskScheduler& scheduler,
     std::uint64_t task_id,
-    TaskEvent& event) {
+    TaskEvent& event,
+    std::vector<TaskEvent>& observed_events) {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
     std::string observed;
     while (std::chrono::steady_clock::now() < deadline) {
         for (const TaskEvent& candidate : scheduler.drain_events()) {
+            observed_events.push_back(candidate);
             observed += std::to_string(candidate.task_id) + ":"
                       + std::to_string(static_cast<int>(candidate.status)) + ",";
             if (candidate.task_id == task_id && candidate.status != TaskStatus::running) {
@@ -102,8 +105,19 @@ RP_TEST("session") {
     RP_REQUIRE(task_result->success);
 
     TaskEvent completed;
-    RP_REQUIRE(wait_for_terminal_event(session.tasks(), scheduled->id, completed));
+    std::vector<TaskEvent> observed_events;
+    RP_REQUIRE(wait_for_terminal_event(
+        session.tasks(), scheduled->id, completed, observed_events));
     RP_REQUIRE(completed.status == TaskStatus::succeeded);
+    const auto has_phase = [&observed_events](crystal::ide::TaskPhase phase) {
+        return std::any_of(
+            observed_events.begin(), observed_events.end(),
+            [phase](const TaskEvent& event) { return event.phase == phase; });
+    };
+    RP_REQUIRE(has_phase(crystal::ide::TaskPhase::preparing));
+    RP_REQUIRE(has_phase(crystal::ide::TaskPhase::compiling));
+    RP_REQUIRE(has_phase(crystal::ide::TaskPhase::linking));
+    RP_REQUIRE(has_phase(crystal::ide::TaskPhase::saving_state));
 
     const auto snapshots = session.tasks().tasks();
     RP_REQUIRE_EQ(snapshots.size(), std::size_t{1});

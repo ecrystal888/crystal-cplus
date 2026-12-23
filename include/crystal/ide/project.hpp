@@ -3,8 +3,10 @@
 #include "crystal/ide/compiler.hpp"
 
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace crystal::ide {
@@ -64,6 +66,7 @@ struct ProjectBuildRequest {
     BuildConfiguration configuration{BuildConfiguration::release};
     std::shared_ptr<std::atomic_bool> cancellation{};
     std::stop_token stop_token{};
+    std::function<void(TaskPhase, std::string_view)> on_event{};
     ProcessOutputCallback on_standard_output{};
     ProcessOutputCallback on_standard_error{};
     std::uint32_t timeout_milliseconds{120U * 1000U};
