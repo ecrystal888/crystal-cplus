@@ -7,7 +7,7 @@
 
 ## 最终裁决
 
-**核心基线通过验收，可冻结为 G4A 之后的开发基线。G4B Qt 工作台与 GDB/MI 暂不批准开工，等待许可证与 Qt 授权方案由仓库所有者冻结。**
+**核心基线通过验收，可冻结为 G4A 之后的开发基线。仓库所有者已确认 ADR-0005：原创代码采用 GPL-3.0-or-later，Qt 6.12.1 动态或符合 GPLv3 的方式集成；许可证门禁已解除。G4B 开工前仍需完成 GUI contracts、任务历史策略和 GDB SourceMap 验收脚本。**
 
 三位专家在初始审查中均给出“有条件通过”。验收收口提交 `87314b1` 已关闭 watcher P1 竞态与溢出、全局编译并发预算、索引写失败降级、相对受信任路径、架构守卫覆盖和治理文档冲突。
 
@@ -44,9 +44,9 @@
 | CR-PROJ-001/002/003 | verified | 模型/模板、依赖捕获、路径索引、并行进度、SDK 信任、锁与 containment |
 | CR-REL-001 | verified-local | 本地两次 Release 哈希一致；无远端 Actions 首次运行 |
 | CR-ARCH-001 | verified-stage | CMake 分层与 architecture CTest；GUI contracts 待 G4A |
-| CR-IDE-001 / CR-DBG-001 | planned | G4B 许可证阻断 |
+| CR-IDE-001 / CR-DBG-001 | planned | 许可证门禁已解除；等待 GUI contracts、任务历史策略和 GDB SourceMap 验收 |
 | CR-EDU-001 / CR-ECO-001 | planned | G5 |
-| CR-REL-002 | blocked | 无顶层 LICENSE、ADR-0005 Proposed、无 SBOM/签名/远端 CI |
+| CR-REL-002 | blocked | ADR-0005、LICENSE、NOTICE 已落地；无 SBOM/许可证索引、签名和远端 CI 首次运行 |
 
 ## 最终验证证据
 
@@ -58,6 +58,7 @@
 
 ## 下一步退出条件
 
-1. 完成许可证与 Qt 6.12.1 授权方案 ADR 决策并冻结。
-2. 在 G4B 前冻结 GUI contracts、任务历史保留策略和 GDB 栈帧 SourceMap 验收脚本。
-3. 确认版本策略：继续 0.3.1 开发基线，或为验收提交创建新的语义化标签与发布记录。
+1. 在 G4B 前冻结 GUI contracts、任务历史保留策略和 GDB 栈帧 SourceMap 验收脚本。
+2. 首次引入 Qt 前再次核验 Qt 6.12.1 是否仍为官方最新版，并记录 Qt 官方包来源/hash/许可义务。
+3. 增加 SBOM、第三方许可证索引、安装包许可检查和远端 CI。
+4. 确认版本策略：继续 0.3.1 开发基线，或为验收提交创建新的语义化标签与发布记录。

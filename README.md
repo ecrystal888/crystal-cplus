@@ -20,6 +20,10 @@ Crystal C++ IDE 是依据现有审查报告、PRD 和开发规则建立的 Windo
 
 当前仍是核心与 CLI 阶段，不包含 GUI、GDB/MI 会话和自研 C++ 编译器前端。
 
+## 许可证
+
+Crystal C++ IDE 原创代码采用 **GPL-3.0-or-later**，官方 GPL v3 全文见 [LICENSE](LICENSE)，项目通知与 Qt 集成义务见 [NOTICE](NOTICE)。Qt 6.12.1 将按 ADR-0005 动态或符合 GPLv3 的方式集成；当前仓库尚未包含 Qt 源码或二进制。
+
 文档：
 
 - [开发说明](docs/development.md)
@@ -32,7 +36,7 @@ Crystal C++ IDE 是依据现有审查报告、PRD 和开发规则建立的 Windo
 - [Crystal 0.3.0 G3 验证记录](docs/verification/2026-12-23-crystal-g3.md)
 - [G3-C 正确性与边界硬化验证](docs/verification/2026-12-23-crystal-g3c-hardening.md)
 - [ADR-0004 Unicode SourceMap](docs/adr/0004-source-map-unicode.md)
-- [ADR-0005（Proposed）Qt 与许可证](docs/adr/0005-qt-and-project-license-proposed.md)
+- [ADR-0005 GPL-3.0-or-later 与 Qt 6.12.1 集成](docs/adr/0005-qt-and-project-license.md)
 - [ADR-0006 模块化单体与依赖规则](docs/adr/0006-modular-monolith-and-dependency-rules.md)
 - [ADR-0007 依赖感知增量构建](docs/adr/0007-dependency-aware-incremental-build.md)
 - [ADR-0008 受信任外部 Include 根](docs/adr/0008-trusted-external-include-roots.md)

@@ -2,6 +2,26 @@ if(NOT DEFINED CRYSTAL_SOURCE_ROOT)
     message(FATAL_ERROR "CRYSTAL_SOURCE_ROOT is required")
 endif()
 
+foreach(required_legal_file IN ITEMS
+    LICENSE
+    NOTICE
+    third_party/nlohmann/LICENSE.MIT
+)
+    if(NOT EXISTS "${CRYSTAL_SOURCE_ROOT}/${required_legal_file}")
+        message(FATAL_ERROR "Missing required legal file: ${required_legal_file}")
+    endif()
+endforeach()
+file(READ "${CRYSTAL_SOURCE_ROOT}/LICENSE" license_text)
+string(FIND "${license_text}" "GNU GENERAL PUBLIC LICENSE" license_title)
+if(license_title EQUAL -1)
+    message(FATAL_ERROR "LICENSE does not contain GNU GPL text")
+endif()
+file(READ "${CRYSTAL_SOURCE_ROOT}/NOTICE" notice_text)
+string(FIND "${notice_text}" "SPDX-License-Identifier: GPL-3.0-or-later" spdx_position)
+if(spdx_position EQUAL -1)
+    message(FATAL_ERROR "NOTICE must declare GPL-3.0-or-later")
+endif()
+
 file(READ "${CRYSTAL_SOURCE_ROOT}/CMakeLists.txt" cmake_text)
 foreach(required_target IN ITEMS
     crystal_platform

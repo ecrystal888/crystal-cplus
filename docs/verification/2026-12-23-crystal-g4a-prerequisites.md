@@ -20,8 +20,9 @@
 - `docs/prd/requirements-traceability.md` 建立需求—实现—测试证据链接。
 - 外部 RedPanda 审查文档保留为历史基线，不再充当 Crystal 自身 PRD。
 - 官方 Qt 最新系列/补丁核验为 Qt 6.12.1。
-- ADR-0005 记录 GPL-3.0-or-later 推荐方案和 Qt 许可义务，但保持 Proposed，等待所有者确认。
+- ADR-0005 已由仓库所有者确认并转为 Accepted：原创代码采用 GPL-3.0-or-later，Qt 6.12.1 动态或符合 GPLv3 的方式集成。
+- 顶层 `LICENSE` 保存 GNU 官方 GPL v3 文本（SHA-256 `3972DC9744F6499F0F9B2DBF76696F2AE7AD8AF9B23DDE66D6AF86C9DFB36986`），`NOTICE` 声明 `GPL-3.0-or-later` 与 Qt 发行义务。
 
 ## G4B 门禁
 
-代码和技术前置已完成；G4B 桌面/GDB 开发仍等待仓库所有者确认项目与 Qt 许可证。未确认前不添加顶层 LICENSE、不下载 Qt、不开始 GUI 发布构建。
+许可证与 Qt 方案门禁已解除。G4B 桌面/GDB 开发前仍需完成 GUI 专用 application contracts、终态任务历史保留策略、GDB 栈帧 SourceMap 验收脚本，并在首次引入 Qt 前再次核验官方最新版。当前仓库仍不包含 Qt 源码、二进制或 GUI 实现。

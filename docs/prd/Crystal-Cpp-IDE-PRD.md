@@ -47,7 +47,7 @@ Crystal C++ IDE 是面向 Windows 个人开发者、C/C++ 学习者和算法练�
 | CR-DBG-001 | GDB/MI 源码级调试 | planned | 断点、栈帧、变量、继续/单步和安全停止 |
 | CR-EDU-001 | 问题集、代码理解与教学模板 | planned | 用例比较、超时、导航和模板实例化 |
 | CR-ECO-001 | 主题、VCS、扩展和外部工具 | planned | 可配置、失败隔离、离线可用 |
-| CR-REL-002 | 公开发行治理 | blocked | 许可证、Qt 方案、SBOM、签名和远端 CI 首次运行 |
+| CR-REL-002 | 公开发行治理 | blocked | 许可证/Qt ADR 已接受；SBOM、第三方许可索引、签名、安装包合规和远端 CI 首次运行仍待完成 |
 
 ## 5. G4 进入条件
 
@@ -56,7 +56,7 @@ Crystal C++ IDE 是面向 Windows 个人开发者、C/C++ 学习者和算法练�
 1. G3-C 所有 P0/P1 硬化门通过。
 2. CR-MAP-001 在中文目录、中文文件名、诊断、`__FILE__` 和 Debug 流中一致；G4 用 GDB 栈帧再验收一次。
 3. Crystal 独立 PRD 与追踪矩阵生效。
-4. Qt 6.12.1 与项目/第三方许可证方案得到仓库所有者确认，并在 ADR 中冻结。
+4. ADR-0005 已冻结 GPL-3.0-or-later 与 Qt 6.12.1 动态/GPLv3 合规集成；首次引入 Qt 前再次核验官方最新版。
 5. GUI 只调用 `WorkbenchSession`、`TaskScheduler`、`RunTask`、`ProjectBuildTask`、富 `TaskEvent`/`TaskSnapshot` 和 application ports，不直接调用 compiler/project/Win32 实现。
 
 ## 6. 非功能目标

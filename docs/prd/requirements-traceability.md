@@ -16,6 +16,6 @@
 | CR-DBG-001 | 尚未实现 | G4B | planned |
 | CR-EDU-001 | 尚未实现 | G5 | planned |
 | CR-ECO-001 | 尚未实现 | G5 | planned |
-| CR-REL-002 | Qt/许可证 ADR、SBOM、签名 | 所有者决策与远端 CI | blocked |
+| CR-REL-002 | ADR-0005、LICENSE/NOTICE、SBOM、签名、远端 CI | 许可证决策已完成；SBOM/许可证索引、签名、安装包合规与远端 CI 待完成 | blocked |
 
 本矩阵随功能提交更新；测试入口通过不等于需求完成，必须能够指出直接证据。

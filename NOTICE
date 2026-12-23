@@ -1,0 +1,18 @@
+Crystal C++ IDE
+Copyright (c) 2026 Crystal C++ IDE project authors
+SPDX-License-Identifier: GPL-3.0-or-later
+
+This project is licensed under the GNU General Public License, version 3 or
+any later version. The official GPL v3 text is in the top-level LICENSE file.
+
+Qt integration policy:
+Crystal C++ IDE plans to integrate the official Qt 6.12.1 open-source release
+under the terms recorded in ADR-0005. Dynamic linking to Qt libraries is the
+preferred deployment form. Every binary distribution must include applicable
+GPLv3/Qt license texts and notices, build/install information, Qt dynamic
+library replacement structure, and corresponding-source availability required
+by the applicable licenses.
+
+Bundled third-party components retain their own licenses and notices. See
+third_party/nlohmann/LICENSE.MIT and the release SBOM/license index generated
+at packaging time.
