@@ -111,6 +111,13 @@ RP_TEST("toolchain") {
     RP_REQUIRE(persisted.load_from_file(registry_path, error));
     RP_REQUIRE_EQ(persisted.default_toolchain_id(), std::string("user-mingw"));
     RP_REQUIRE(!persisted.find("bundled-mingw")->enabled);
+    RP_REQUIRE(persisted.load_from_file(registry_path).has_value());
+    const auto missing_remove = persisted.remove("missing");
+    RP_REQUIRE(!missing_remove.has_value());
+    RP_REQUIRE(missing_remove.error().code == crystal::ide::ErrorCode::not_found);
+    const auto bundled_remove = persisted.remove("bundled-mingw");
+    RP_REQUIRE(!bundled_remove.has_value());
+    RP_REQUIRE(bundled_remove.error().code == crystal::ide::ErrorCode::conflict);
 
     auto illegal_replacement = crystal::ide::create_toolchain_definition(
         "bundled-mingw",

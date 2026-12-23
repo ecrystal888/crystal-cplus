@@ -10,6 +10,7 @@
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
+#include <utility>
 
 namespace crystal::ide {
 
@@ -63,6 +64,53 @@ std::optional<ToolchainSource> parse_source(const std::string& value) {
         return ToolchainSource::discovered;
     }
     return std::nullopt;
+}
+
+ErrorCode load_error_code(const std::string& error) {
+    if (error.starts_with("cannot inspect")
+        || error.starts_with("cannot open")
+        || error.starts_with("cannot read")
+        || error.starts_with("JSON file")
+        || error.starts_with("JSON nesting")) {
+        return ErrorCode::io_error;
+    }
+    return ErrorCode::toolchain_unavailable;
+}
+
+ErrorCode add_error_code(const std::string& error) {
+    if (error.find("already exists") != std::string::npos
+        || error.find("cannot replace a bundled") != std::string::npos) {
+        return ErrorCode::conflict;
+    }
+    return ErrorCode::invalid_argument;
+}
+
+ErrorCode remove_error_code(const std::string& error) {
+    if (error == "toolchain not found") {
+        return ErrorCode::not_found;
+    }
+    return ErrorCode::conflict;
+}
+
+ErrorCode enabled_error_code(const std::string& error) {
+    if (error == "toolchain not found") {
+        return ErrorCode::not_found;
+    }
+    return ErrorCode::conflict;
+}
+
+ErrorCode select_error_code(const std::string& error) {
+    if (error == "toolchain not found") {
+        return ErrorCode::not_found;
+    }
+    return ErrorCode::toolchain_unavailable;
+}
+
+ErrorCode reprobe_error_code(const std::string& error) {
+    if (error == "toolchain not found") {
+        return ErrorCode::not_found;
+    }
+    return ErrorCode::invalid_argument;
 }
 
 Json definition_to_json(const ToolchainDefinition& definition) {
@@ -326,6 +374,70 @@ bool ToolchainRegistry::reprobe(const std::string& id, std::string& error) {
     }
     definition->probe = probe_toolchain(definition->root);
     return true;
+}
+
+Status ToolchainRegistry::load_from_file(const std::filesystem::path& path) {
+    std::string error;
+    if (load_from_file(path, error)) {
+        return {};
+    }
+    const ErrorCode code = load_error_code(error);
+    return std::unexpected(Error{code, std::move(error)});
+}
+
+Status ToolchainRegistry::save_to_file(const std::filesystem::path& path) const {
+    std::string error;
+    if (save_to_file(path, error)) {
+        return {};
+    }
+    return std::unexpected(Error{ErrorCode::io_error, std::move(error)});
+}
+
+Status ToolchainRegistry::add_or_update(
+    ToolchainDefinition definition,
+    bool replace_existing) {
+    std::string error;
+    if (add_or_update(std::move(definition), replace_existing, error)) {
+        return {};
+    }
+    const ErrorCode code = add_error_code(error);
+    return std::unexpected(Error{code, std::move(error)});
+}
+
+Status ToolchainRegistry::remove(const std::string& id) {
+    std::string error;
+    if (remove(id, error)) {
+        return {};
+    }
+    const ErrorCode code = remove_error_code(error);
+    return std::unexpected(Error{code, std::move(error)});
+}
+
+Status ToolchainRegistry::set_enabled(const std::string& id, bool enabled) {
+    std::string error;
+    if (set_enabled(id, enabled, error)) {
+        return {};
+    }
+    const ErrorCode code = enabled_error_code(error);
+    return std::unexpected(Error{code, std::move(error)});
+}
+
+Status ToolchainRegistry::select_default(const std::string& id) {
+    std::string error;
+    if (select_default(id, error)) {
+        return {};
+    }
+    const ErrorCode code = select_error_code(error);
+    return std::unexpected(Error{code, std::move(error)});
+}
+
+Status ToolchainRegistry::reprobe(const std::string& id) {
+    std::string error;
+    if (reprobe(id, error)) {
+        return {};
+    }
+    const ErrorCode code = reprobe_error_code(error);
+    return std::unexpected(Error{code, std::move(error)});
 }
 
 ToolchainDefinition* ToolchainRegistry::find(const std::string& id) {

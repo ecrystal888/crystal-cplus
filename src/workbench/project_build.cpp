@@ -81,8 +81,11 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
     ProjectProgressReporter progress(request, project_unit_count(project));
     progress.emit(TaskPhase::preparing, "preparing project build");
     ToolchainRegistry registry;
-    if (!registry.load_from_file(request.toolchain_registry, result.error_message)) {
-        result.error_code = ErrorCode::toolchain_unavailable;
+    const Status registry_loaded =
+        registry.load_from_file(request.toolchain_registry);
+    if (!registry_loaded) {
+        result.error_code = registry_loaded.error().code;
+        result.error_message = registry_loaded.error().message;
         return result;
     }
     const std::string toolchain_id = request.toolchain_id.empty()

@@ -17,9 +17,9 @@ Error registry_error(ErrorCode code, std::string message) {
 Status save_registry(
     const ToolchainRegistry& registry,
     const std::filesystem::path& path) {
-    std::string error;
-    if (!registry.save_to_file(path, error)) {
-        return std::unexpected(registry_error(ErrorCode::io_error, std::move(error)));
+    const Status saved = registry.save_to_file(path);
+    if (!saved) {
+        return std::unexpected(saved.error());
     }
     return {};
 }
@@ -85,10 +85,9 @@ Status lock_registry(
 Result<ToolchainCatalogSnapshot> WorkbenchSession::toolchain_catalog() {
     const std::lock_guard lock(registry_mutex_);
     ToolchainRegistry registry;
-    std::string error;
-    if (!registry.load_from_file(toolchain_registry_path_, error)) {
-        return std::unexpected(
-            registry_error(ErrorCode::toolchain_unavailable, std::move(error)));
+    const Status loaded = registry.load_from_file(toolchain_registry_path_);
+    if (!loaded) {
+        return std::unexpected(loaded.error());
     }
     return ToolchainCatalogSnapshot{
         .toolchains = registry.toolchains(),
@@ -118,12 +117,9 @@ Result<BuildRequest> WorkbenchSession::configure_file_build(
     std::string toolchain_id) {
     const std::lock_guard lock(registry_mutex_);
     ToolchainRegistry registry;
-    std::string error;
-    if (!registry.load_from_file(toolchain_registry_path_, error)) {
-        return std::unexpected(Error{
-            ErrorCode::toolchain_unavailable,
-            std::move(error),
-        });
+    const Status loaded = registry.load_from_file(toolchain_registry_path_);
+    if (!loaded) {
+        return std::unexpected(loaded.error());
     }
     const std::string selected_id = toolchain_id.empty()
                                         ? registry.default_toolchain_id()
@@ -176,12 +172,10 @@ Status WorkbenchSession::add_toolchain(ToolchainRegistration registration) {
         return std::unexpected(locked.error());
     }
     ToolchainRegistry registry;
-    std::string error;
-    if (!registry.load_from_file(toolchain_registry_path_, error)) {
-        return std::unexpected(
-            registry_error(ErrorCode::toolchain_unavailable, std::move(error)));
+    const Status loaded = registry.load_from_file(toolchain_registry_path_);
+    if (!loaded) {
+        return std::unexpected(loaded.error());
     }
-    const bool exists = registry.find(registration.id) != nullptr;
     auto definition = create_toolchain_definition(
         std::move(registration.id),
         std::move(registration.name),
@@ -199,11 +193,10 @@ Status WorkbenchSession::add_toolchain(ToolchainRegistration registration) {
     if (!registration.release_arguments.empty() && definition.profiles.size() > 1) {
         definition.profiles[1].compiler_arguments = std::move(registration.release_arguments);
     }
-    if (!registry.add_or_update(
-            std::move(definition), registration.replace_existing, error)) {
-        return std::unexpected(registry_error(
-            exists ? ErrorCode::conflict : ErrorCode::invalid_argument,
-            std::move(error)));
+    const Status added = registry.add_or_update(
+        std::move(definition), registration.replace_existing);
+    if (!added) {
+        return std::unexpected(added.error());
     }
     return save_registry(registry, toolchain_registry_path_);
 }
@@ -220,10 +213,9 @@ Status WorkbenchSession::update_toolchain(ToolchainUpdate update) {
         return std::unexpected(locked.error());
     }
     ToolchainRegistry registry;
-    std::string error;
-    if (!registry.load_from_file(toolchain_registry_path_, error)) {
-        return std::unexpected(
-            registry_error(ErrorCode::toolchain_unavailable, std::move(error)));
+    const Status loaded = registry.load_from_file(toolchain_registry_path_);
+    if (!loaded) {
+        return std::unexpected(loaded.error());
     }
     const auto* existing = registry.find(update.id);
     if (existing == nullptr) {
@@ -251,9 +243,9 @@ Status WorkbenchSession::update_toolchain(ToolchainUpdate update) {
     if (!update.release_arguments.empty() && definition.profiles.size() > 1) {
         definition.profiles[1].compiler_arguments = std::move(update.release_arguments);
     }
-    if (!registry.add_or_update(std::move(definition), true, error)) {
-        return std::unexpected(
-            registry_error(ErrorCode::invalid_argument, std::move(error)));
+    const Status updated = registry.add_or_update(std::move(definition), true);
+    if (!updated) {
+        return std::unexpected(updated.error());
     }
     return save_registry(registry, toolchain_registry_path_);
 }
@@ -266,18 +258,17 @@ Status WorkbenchSession::remove_toolchain(const std::string& id) {
         return std::unexpected(locked.error());
     }
     ToolchainRegistry registry;
-    std::string error;
-    if (!registry.load_from_file(toolchain_registry_path_, error)) {
-        return std::unexpected(
-            registry_error(ErrorCode::toolchain_unavailable, std::move(error)));
+    const Status loaded = registry.load_from_file(toolchain_registry_path_);
+    if (!loaded) {
+        return std::unexpected(loaded.error());
     }
     if (registry.find(id) == nullptr) {
         return std::unexpected(
             registry_error(ErrorCode::not_found, "toolchain not found"));
     }
-    if (!registry.remove(id, error)) {
-        return std::unexpected(
-            registry_error(ErrorCode::conflict, std::move(error)));
+    const Status removed = registry.remove(id);
+    if (!removed) {
+        return std::unexpected(removed.error());
     }
     return save_registry(registry, toolchain_registry_path_);
 }
@@ -290,18 +281,17 @@ Status WorkbenchSession::set_toolchain_enabled(const std::string& id, bool enabl
         return std::unexpected(locked.error());
     }
     ToolchainRegistry registry;
-    std::string error;
-    if (!registry.load_from_file(toolchain_registry_path_, error)) {
-        return std::unexpected(
-            registry_error(ErrorCode::toolchain_unavailable, std::move(error)));
+    const Status loaded = registry.load_from_file(toolchain_registry_path_);
+    if (!loaded) {
+        return std::unexpected(loaded.error());
     }
     if (registry.find(id) == nullptr) {
         return std::unexpected(
             registry_error(ErrorCode::not_found, "toolchain not found"));
     }
-    if (!registry.set_enabled(id, enabled, error)) {
-        return std::unexpected(
-            registry_error(ErrorCode::conflict, std::move(error)));
+    const Status changed = registry.set_enabled(id, enabled);
+    if (!changed) {
+        return std::unexpected(changed.error());
     }
     return save_registry(registry, toolchain_registry_path_);
 }
@@ -314,18 +304,17 @@ Status WorkbenchSession::select_default_toolchain(const std::string& id) {
         return std::unexpected(locked.error());
     }
     ToolchainRegistry registry;
-    std::string error;
-    if (!registry.load_from_file(toolchain_registry_path_, error)) {
-        return std::unexpected(
-            registry_error(ErrorCode::toolchain_unavailable, std::move(error)));
+    const Status loaded = registry.load_from_file(toolchain_registry_path_);
+    if (!loaded) {
+        return std::unexpected(loaded.error());
     }
     if (registry.find(id) == nullptr) {
         return std::unexpected(
             registry_error(ErrorCode::not_found, "toolchain not found"));
     }
-    if (!registry.select_default(id, error)) {
-        return std::unexpected(
-            registry_error(ErrorCode::toolchain_unavailable, std::move(error)));
+    const Status selected = registry.select_default(id);
+    if (!selected) {
+        return std::unexpected(selected.error());
     }
     return save_registry(registry, toolchain_registry_path_);
 }
@@ -338,18 +327,17 @@ Status WorkbenchSession::reprobe_toolchain(const std::string& id) {
         return std::unexpected(locked.error());
     }
     ToolchainRegistry registry;
-    std::string error;
-    if (!registry.load_from_file(toolchain_registry_path_, error)) {
-        return std::unexpected(
-            registry_error(ErrorCode::toolchain_unavailable, std::move(error)));
+    const Status loaded = registry.load_from_file(toolchain_registry_path_);
+    if (!loaded) {
+        return std::unexpected(loaded.error());
     }
     if (registry.find(id) == nullptr) {
         return std::unexpected(
             registry_error(ErrorCode::not_found, "toolchain not found"));
     }
-    if (!registry.reprobe(id, error)) {
-        return std::unexpected(
-            registry_error(ErrorCode::invalid_argument, std::move(error)));
+    const Status reprobed = registry.reprobe(id);
+    if (!reprobed) {
+        return std::unexpected(reprobed.error());
     }
     return save_registry(registry, toolchain_registry_path_);
 }
@@ -363,10 +351,9 @@ Result<std::size_t> WorkbenchSession::discover_toolchains(
         return std::unexpected(locked.error());
     }
     ToolchainRegistry registry;
-    std::string error;
-    if (!registry.load_from_file(toolchain_registry_path_, error)) {
-        return std::unexpected(
-            registry_error(ErrorCode::toolchain_unavailable, std::move(error)));
+    const Status loaded = registry.load_from_file(toolchain_registry_path_);
+    if (!loaded) {
+        return std::unexpected(loaded.error());
     }
     std::size_t added = 0;
     for (const std::filesystem::path& entry : search_paths) {
@@ -404,9 +391,10 @@ Result<std::size_t> WorkbenchSession::discover_toolchains(
             "Discovered " + candidate_root.filename().generic_string(),
             candidate_root,
             ToolchainSource::discovered);
-        if (!registry.add_or_update(std::move(definition), false, error)) {
-            return std::unexpected(
-                registry_error(ErrorCode::invalid_argument, std::move(error)));
+        const Status added_toolchain =
+            registry.add_or_update(std::move(definition), false);
+        if (!added_toolchain) {
+            return std::unexpected(added_toolchain.error());
         }
         ++added;
     }

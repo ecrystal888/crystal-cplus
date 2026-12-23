@@ -66,23 +66,32 @@ struct ToolchainDefinition {
 
 class ToolchainRegistry final {
 public:
+    [[nodiscard]] Status load_from_file(const std::filesystem::path& path);
     [[nodiscard]] bool load_from_file(
         const std::filesystem::path& path,
         std::string& error);
+    [[nodiscard]] Status save_to_file(const std::filesystem::path& path) const;
     [[nodiscard]] bool save_to_file(
         const std::filesystem::path& path,
         std::string& error) const;
 
+    [[nodiscard]] Status add_or_update(
+        ToolchainDefinition definition,
+        bool replace_existing);
     [[nodiscard]] bool add_or_update(
         ToolchainDefinition definition,
         bool replace_existing,
         std::string& error);
+    [[nodiscard]] Status remove(const std::string& id);
     [[nodiscard]] bool remove(const std::string& id, std::string& error);
+    [[nodiscard]] Status set_enabled(const std::string& id, bool enabled);
     [[nodiscard]] bool set_enabled(
         const std::string& id,
         bool enabled,
         std::string& error);
+    [[nodiscard]] Status select_default(const std::string& id);
     [[nodiscard]] bool select_default(const std::string& id, std::string& error);
+    [[nodiscard]] Status reprobe(const std::string& id);
     [[nodiscard]] bool reprobe(const std::string& id, std::string& error);
 
     [[nodiscard]] ToolchainDefinition* find(const std::string& id);
