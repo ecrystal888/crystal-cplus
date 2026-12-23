@@ -67,6 +67,9 @@ RP_TEST("session") {
     RP_REQUIRE_EQ(
         std::string(crystal::ide::error_code_name(failure.error().code)),
         std::string("project_invalid"));
+    RP_REQUIRE_EQ(
+        std::string(crystal::ide::error_code_name(ErrorCode::execution_failed)),
+        std::string("execution_failed"));
 
     const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
     const std::filesystem::path root =

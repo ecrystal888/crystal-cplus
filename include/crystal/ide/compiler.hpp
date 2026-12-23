@@ -113,6 +113,7 @@ struct CompileAndRunResult {
     BuildResult build{};
     std::optional<ProcessResult> run{};
     bool success{false};
+    ErrorCode error_code{ErrorCode::internal_error};
     std::string error_message{};
 };
 

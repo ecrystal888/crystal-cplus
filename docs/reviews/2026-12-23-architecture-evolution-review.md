@@ -137,3 +137,5 @@ R3 错误模型补充：ProjectCreationResult 增加 ErrorCode，构建锁和安
 R3 构建错误传播补充：BuildResult、LinkResult、TargetBuildResult、ProjectBuildResult 增加 ErrorCode 并在项目目标间传播；新增超时/取消/启动/链接/路径/冲突分类回归，同时修复取消和超时被无产物检查覆盖的错误。Debug/Release 9/9，Release 两次清洁构建 SHA-256 均为 `CB5018C6BC5EB0E9094C6C087F8187A039AC52E67D255F70F8862B2EFBC1A7AC`。
 
 持久化边界补强：抽取共享有界 JSON 读取实现，工具链注册表增加 256 KiB 与 32 层嵌套限制，项目保持 1 MiB/64 层；超限和嵌套攻击均在解析前拒绝。Debug/Release 9/9，Release 两次清洁构建 SHA-256 均为 `85A676B6707CE477123ABBAAC5A8C88EF9EBF2F4EF1F06ECFA634C237FB34D9B`。
+
+运行错误与临时文件补充：CompileAndRunResult 新增 ErrorCode 与 execution_failed 分类，区分编译失败、启动失败、取消、超时和程序非零退出；项目 JSON 原子写入改用系统随机临时后缀。Debug/Release 9/9，Release 两次清洁构建 SHA-256 均为 `4CA80D76266613FC4940ED7D48B4F999BE319537C9A878959F6EF04AE848465C`。

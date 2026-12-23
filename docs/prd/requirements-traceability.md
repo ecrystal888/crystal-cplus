@@ -3,7 +3,7 @@
 | 需求 ID | 实现 | 自动化/证据 | 状态 |
 |---|---|---|---|
 | CR-PLAT-001 | `src/workbench/process.cpp` | `tests/test_process.cpp`、句柄探针、进程树探针 | verified |
-| CR-TASK-001 | `ProcessInputBuffer`、`BuildTask`、`CompileAndRunTask` | `tests/test_tasks.cpp`、`tests/test_process.cpp` | verified |
+| CR-TASK-001 | `ProcessInputBuffer`、Build/Run/CompileAndRunTask、稳定执行错误码 | `test_tasks` 取消/超时/非零退出、`test_process` | verified |
 | CR-TOOL-001 | `toolchain.cpp`、有界 `toolchain_registry.cpp`、`WorkbenchSession` 工具链用例 | `test_toolchain` 大小/深度/持久化、锁冲突与 CLI 回归 | verified |
 | CR-BUILD-001 | `CompilerService`、链接适配器、结构化构建错误 | `test_compiler`/`test_tasks` 失败与取消分类、`test_cli` | verified |
 | CR-MAP-001 | `#line` SourceMap、诊断回映、调试前缀映射 | Unicode 文件名 `__FILE__`、二进制临时前缀检查 | verified-windows |

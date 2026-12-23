@@ -45,6 +45,7 @@ const char* error_code_name(ErrorCode code) noexcept {
     case ErrorCode::process_timeout: return "process_timeout";
     case ErrorCode::cancelled: return "cancelled";
     case ErrorCode::build_failed: return "build_failed";
+    case ErrorCode::execution_failed: return "execution_failed";
     case ErrorCode::project_invalid: return "project_invalid";
     case ErrorCode::toolchain_unavailable: return "toolchain_unavailable";
     case ErrorCode::internal_error: return "internal_error";

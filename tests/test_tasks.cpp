@@ -112,8 +112,19 @@ RP_TEST("task") {
     write_file(source, "int main() { int value = 1 return value; }\n");
     const auto failed_operation = CompileAndRunService::run(atomic_request);
     RP_REQUIRE(!failed_operation.success);
+    RP_REQUIRE(failed_operation.error_code == ErrorCode::build_failed);
     RP_REQUIRE(!failed_operation.run.has_value());
     RP_REQUIRE(!std::filesystem::exists(side_effect));
+
+    write_file(source, "int main() { return 9; }\n");
+    CompileAndRunRequest nonzero_request = atomic_request;
+    nonzero_request.build.source = source;
+    nonzero_request.build.output = directory / "nonzero.exe";
+    const auto nonzero_operation = CompileAndRunService::run(nonzero_request);
+    RP_REQUIRE(!nonzero_operation.success);
+    RP_REQUIRE(nonzero_operation.error_code == ErrorCode::execution_failed);
+    RP_REQUIRE(nonzero_operation.run.has_value());
+    RP_REQUIRE_EQ(nonzero_operation.run->exit_code, 9);
 
     BuildRequest slow_request = build_request;
     slow_request.output = directory / "slow.exe";

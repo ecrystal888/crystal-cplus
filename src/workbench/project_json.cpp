@@ -3,7 +3,6 @@
 #include "json_support.hpp"
 #include "platform_adapter.hpp"
 
-#include <atomic>
 #include <fstream>
 #include <system_error>
 
@@ -21,10 +20,13 @@ bool write_json_atomic(
         error = "cannot create JSON directory: " + filesystem_error.message();
         return false;
     }
-    static std::atomic<unsigned long long> sequence{0};
+    const std::string temporary_suffix = platform::secure_random_hex(8);
+    if (temporary_suffix.empty()) {
+        error = "cannot generate temporary JSON filename";
+        return false;
+    }
     std::filesystem::path temporary = path;
-    temporary += std::filesystem::path(
-        ".tmp." + std::to_string(sequence.fetch_add(1)));
+    temporary += std::filesystem::path(".tmp." + temporary_suffix);
     {
         std::ofstream output(temporary, std::ios::binary | std::ios::trunc);
         if (!output) {

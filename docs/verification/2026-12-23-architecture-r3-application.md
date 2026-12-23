@@ -2,7 +2,7 @@
 
 - Debug CTest：9/9 通过
 - Release CTest：9/9 通过
-- Release 两次清洁构建 SHA-256：`85A676B6707CE477123ABBAAC5A8C88EF9EBF2F4EF1F06ECFA634C237FB34D9B`
+- Release 两次清洁构建 SHA-256：`4CA80D76266613FC4940ED7D48B4F999BE319537C9A878959F6EF04AE848465C`
 
 ## 新增应用层目标
 
@@ -24,6 +24,7 @@
 - 统一持有工具链注册表路径、当前项目路径和 TaskScheduler。
 - 提供工具链目录查询、增加、更新、移除、启停、默认选择、重探测和 PATH 发现入口，并在每次修改后原子保存注册表。
 - 工具链写操作同时使用会话互斥与跨进程文件锁；注册表临时文件名使用系统随机源，避免多进程碰撞和丢失更新。
+- 项目 JSON 与构建状态的原子写入同样改用系统随机临时后缀，不再依赖进程内递增序号。
 - 工具链注册表读取共享有界 JSON 支持，限制为 256 KiB 与 32 层嵌套；项目 JSON 复用同一深度/大小检查实现。
 - 提供工具链路径探测、项目创建、读取、打开、清理和后台构建入口；项目构建通过 Session 透传超时、取消与事件配置。
 - `current_project()` 持锁返回路径副本，避免与 `open_project()` 并发读写产生数据竞争。
@@ -38,6 +39,7 @@
 - 新应用 API 使用 `Result<T>`/`Status`（`std::expected`）；旧 bool/error_message API 保持兼容。
 - `ProjectCreationResult` 增加稳定 `ErrorCode`；项目创建、清理和构建锁内部统一返回 `Status`，区分参数错误、冲突、路径越界与 IO。
 - `BuildResult`、`LinkResult`、`TargetBuildResult` 和 `ProjectBuildResult` 增加稳定 `ErrorCode`，保留原布尔值与错误文本；项目构建传播编译/链接的具体分类。
+- `CompileAndRunResult` 增加稳定 `ErrorCode`；新增 `execution_failed` 区分程序启动、取消、超时与非零退出。
 - `TaskStatus`、`TaskPhase`、`TaskKind`、`TaskEvent`、`TaskSnapshot` 为 GUI/CLI 共享合同。
 
 ## CompilerAdapter 边界
@@ -55,6 +57,7 @@
 - task 测试覆盖 RunTask 成功输出、TaskScheduler 调度、任务类型快照以及运行中取消。
 - compiler 测试覆盖目标编译参数计划，以及 executable、GUI、static library、shared library 四类产物的适配器链接。
 - compiler/task 测试覆盖参数错误、启动失败、编译失败、超时、取消、链接失败和缺失归档器分类；取消/超时立即返回，不再被“未产出文件”覆盖。
+- task 测试覆盖编译运行失败继承编译错误码，以及可执行文件非零退出返回 `execution_failed` 并保留退出码。
 - project 测试覆盖构建锁 `conflict`、路径逃逸 `path_escape`、链接失败 `build_failed` 及目标级错误传播。
 - 全部旧 process/toolchain/compiler/CLI/task/project/architecture 测试保持通过。
 - CLI 的 build、compile-run 和 project build 已迁移到 WorkbenchSession/TaskScheduler；这些命令现在通过任务 ID 等待并读取结果。

@@ -16,6 +16,7 @@ enum class ErrorCode {
     process_timeout,
     cancelled,
     build_failed,
+    execution_failed,
     project_invalid,
     toolchain_unavailable,
     internal_error,

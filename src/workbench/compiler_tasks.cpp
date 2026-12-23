@@ -33,6 +33,7 @@ CompileAndRunResult CompileAndRunService::run(const CompileAndRunRequest& reques
 
     result.build = CompilerService::build(build_request);
     if (!result.build.success) {
+        result.error_code = result.build.error_code;
         result.error_message = result.build.error_message.empty()
                                  ? "build failed"
                                  : result.build.error_message;
@@ -40,6 +41,7 @@ CompileAndRunResult CompileAndRunService::run(const CompileAndRunRequest& reques
     }
     if (cancellation->load()
         || build_request.stop_token.stop_requested()) {
+        result.error_code = ErrorCode::cancelled;
         result.error_message = "task cancelled before program execution";
         return result;
     }
@@ -47,16 +49,21 @@ CompileAndRunResult CompileAndRunService::run(const CompileAndRunRequest& reques
     run_request.executable = build_request.output;
     result.run = ProgramRunner::run(run_request);
     if (!result.run->started) {
+        result.error_code = ErrorCode::process_launch_failed;
         result.error_message = result.run->error_message.empty()
                                  ? "program did not start"
                                  : result.run->error_message;
     } else if (result.run->termination_reason == ProcessTerminationReason::cancelled) {
+        result.error_code = ErrorCode::cancelled;
         result.error_message = "program cancelled";
     } else if (result.run->timed_out) {
+        result.error_code = ErrorCode::process_timeout;
         result.error_message = "program timed out";
     } else if (result.run->termination_reason != ProcessTerminationReason::exited) {
+        result.error_code = ErrorCode::internal_error;
         result.error_message = "program execution failed";
     } else if (result.run->exit_code != 0) {
+        result.error_code = ErrorCode::execution_failed;
         result.error_message = "program exited with code "
                              + std::to_string(result.run->exit_code);
     } else {
