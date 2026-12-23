@@ -1,6 +1,7 @@
 #include "crystal/ide/toolchain.hpp"
 
 #include "path_codec.hpp"
+#include "platform_adapter.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -9,10 +10,6 @@
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
-
-#ifdef _WIN32
-#include <windows.h>
-#endif
 
 namespace crystal::ide {
 
@@ -81,33 +78,6 @@ Json definition_to_json(const ToolchainDefinition& definition) {
         {"enabled", definition.enabled},
         {"profiles", profiles},
     };
-}
-
-bool replace_file(
-    const std::filesystem::path& source,
-    const std::filesystem::path& destination,
-    std::string& error) {
-#ifdef _WIN32
-    if (MoveFileExW(
-            source.c_str(),
-            destination.c_str(),
-            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)
-        == 0) {
-        error = "cannot replace registry file: "
-              + std::error_code(static_cast<int>(GetLastError()), std::system_category())
-                    .message();
-        return false;
-    }
-    return true;
-#else
-    std::error_code filesystem_error;
-    std::filesystem::rename(source, destination, filesystem_error);
-    if (filesystem_error) {
-        error = "cannot replace registry file: " + filesystem_error.message();
-        return false;
-    }
-    return true;
-#endif
 }
 
 }  // namespace
@@ -217,7 +187,7 @@ bool ToolchainRegistry::save_to_file(
             return false;
         }
     }
-    if (!replace_file(temporary, path, error)) {
+    if (!platform::replace_file(temporary, path, error)) {
         std::filesystem::remove(temporary, filesystem_error);
         return false;
     }

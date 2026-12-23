@@ -42,10 +42,11 @@ crystal_workbench (INTERFACE composition facade)
 - UTF-8/宽字符路径转换从 compiler/project/toolchain 重复实现提取为 platform 的 `path_codec`。
 - `nlohmann/json` 只作为 toolchain/project 目标的私有构建依赖。
 - `bcrypt` 只由 compiler adapter 私有链接；`kernel32` 和线程由 platform 暴露。
+- R1：文件身份、原子替换、安全目录、重解析点、树扫描、随机临时目录、跨进程锁和路径编码已收口到 `crystal_platform`；业务源码不再包含 `<windows.h>`。
 
 ## 后续阶段
 
-- **R1 平台收口**：抽出文件身份、原子替换、安全目录、重解析点、跨进程锁、随机临时目录和 Win32 进程实现；业务目标不得继续包含 `<windows.h>`。
+- R1 平台收口已完成；后续只允许 platform adapter 增加 Win32 调用。
 - **R2 文件拆分**：继续拆 project build/state/security、CLI commands 和 toolchain JSON store；目标主要实现文件控制在约 300—400 行。
 - **R3 应用层**：引入 `WorkbenchSession`、统一 `TaskScheduler/TaskHandle<T>/TaskEvent`、项目异步任务和 `std::stop_token`；新公共失败接口采用稳定 ErrorCode 或 `std::expected<T, Error>`。
 - **R4 表现层**：Qt GUI 只依赖 application contracts；GDB/MI 作为独立 debug adapter 复用进程端口。

@@ -1,19 +1,13 @@
 #include "crystal/ide/compiler.hpp"
 #include "path_codec.hpp"
+#include "platform_adapter.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cctype>
-#include <cwchar>
 #include <filesystem>
 #include <fstream>
 #include <system_error>
-#include <type_traits>
-
-#ifdef _WIN32
-#include <windows.h>
-#include <bcrypt.h>
-#endif
 
 namespace crystal::ide {
 
@@ -49,76 +43,8 @@ private:
     std::filesystem::path path_;
 };
 
-std::string random_hex() {
-#ifdef _WIN32
-    std::array<unsigned char, 16> bytes{};
-    if (BCryptGenRandom(
-            nullptr,
-            bytes.data(),
-            static_cast<ULONG>(bytes.size()),
-            BCRYPT_USE_SYSTEM_PREFERRED_RNG)
-        != 0) {
-        return {};
-    }
-    constexpr char digits[] = "0123456789abcdef";
-    std::string value;
-    value.reserve(bytes.size() * 2U);
-    for (unsigned char byte : bytes) {
-        value.push_back(digits[(byte >> 4U) & 0x0FU]);
-        value.push_back(digits[byte & 0x0FU]);
-    }
-    return value;
-#else
-    return {};
-#endif
-}
-
 std::filesystem::path create_staging_directory(std::string& error) {
-    std::error_code filesystem_error;
-    const std::filesystem::path temporary_root =
-        std::filesystem::temp_directory_path(filesystem_error);
-    if (filesystem_error) {
-        error = "cannot locate temporary directory: " + filesystem_error.message();
-        return {};
-    }
-    for (int attempt = 0; attempt < 32; ++attempt) {
-        const std::string nonce = random_hex();
-        if (nonce.empty()) {
-            error = "cannot generate a secure temporary directory name";
-            return {};
-        }
-        const std::filesystem::path directory = temporary_root / ("crystal-cpp-ide-" + nonce);
-#ifdef _WIN32
-        if (CreateDirectoryW(directory.c_str(), nullptr) == 0) {
-            const DWORD create_error = GetLastError();
-            if (create_error == ERROR_ALREADY_EXISTS) {
-                continue;
-            }
-            error = "cannot create private compiler staging directory: "
-                  + std::error_code(static_cast<int>(create_error), std::system_category())
-                        .message();
-            return {};
-        }
-        const DWORD attributes = GetFileAttributesW(directory.c_str());
-        if (attributes == INVALID_FILE_ATTRIBUTES
-            || (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
-            std::filesystem::remove(directory, filesystem_error);
-            error = "compiler staging path is not a private directory";
-            return {};
-        }
-#else
-        if (!std::filesystem::create_directory(directory, filesystem_error)) {
-            if (!filesystem_error) {
-                continue;
-            }
-            error = "cannot create compiler staging directory: " + filesystem_error.message();
-            return {};
-        }
-#endif
-        return directory;
-    }
-    error = "cannot allocate a unique compiler staging directory";
-    return {};
+    return platform::create_private_temporary_directory("crystal-cpp-ide-", error);
 }
 
 std::string normalized_for_comparison(std::string value) {
@@ -127,60 +53,9 @@ std::string normalized_for_comparison(std::string value) {
 }
 
 bool move_output(const std::filesystem::path& source, const std::filesystem::path& destination) {
-#ifdef _WIN32
-    return MoveFileExW(
-               source.c_str(),
-               destination.c_str(),
-               MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED | MOVEFILE_WRITE_THROUGH)
-        != 0;
-#else
-    std::error_code error;
-    std::filesystem::rename(source, destination, error);
-    return !error;
-#endif
+    std::string error;
+    return platform::replace_file(source, destination, error);
 }
-
-bool same_path_ignore_case(
-    const std::filesystem::path& left,
-    const std::filesystem::path& right) {
-#ifdef _WIN32
-    return _wcsicmp(left.c_str(), right.c_str()) == 0;
-#else
-    return left == right;
-#endif
-}
-
-#ifdef _WIN32
-struct FileIdentity {
-    DWORD volume_serial{0};
-    DWORD file_index_high{0};
-    DWORD file_index_low{0};
-};
-
-bool get_file_identity(const std::filesystem::path& path, FileIdentity& identity) {
-    HANDLE handle = CreateFileW(
-        path.c_str(),
-        FILE_READ_ATTRIBUTES,
-        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-        nullptr,
-        OPEN_EXISTING,
-        FILE_ATTRIBUTE_NORMAL,
-        nullptr);
-    if (handle == INVALID_HANDLE_VALUE) {
-        return false;
-    }
-    BY_HANDLE_FILE_INFORMATION information{};
-    const BOOL success = GetFileInformationByHandle(handle, &information);
-    CloseHandle(handle);
-    if (success == 0) {
-        return false;
-    }
-    identity.volume_serial = information.dwVolumeSerialNumber;
-    identity.file_index_high = information.nFileIndexHigh;
-    identity.file_index_low = information.nFileIndexLow;
-    return true;
-}
-#endif
 
 bool paths_are_same(
     const std::filesystem::path& source,
@@ -193,31 +68,12 @@ bool paths_are_same(
             error = "cannot inspect output path: " + filesystem_error.message();
             return false;
         }
-#ifdef _WIN32
-        FileIdentity source_identity;
-        FileIdentity output_identity;
-        if (!get_file_identity(source, source_identity)
-            || !get_file_identity(output, output_identity)) {
-            error = "cannot obtain source and output file identities";
+        if (!platform::same_file_identity(source, output, same, error)) {
             return false;
         }
-        if (source_identity.volume_serial == output_identity.volume_serial
-            && source_identity.file_index_high == output_identity.file_index_high
-            && source_identity.file_index_low == output_identity.file_index_low) {
-            same = true;
+        if (same) {
             return true;
         }
-#else
-        const bool equivalent = std::filesystem::equivalent(source, output, filesystem_error);
-        if (filesystem_error) {
-            error = "cannot compare source and output paths: " + filesystem_error.message();
-            return false;
-        }
-        if (equivalent) {
-            same = true;
-            return true;
-        }
-#endif
     }
     const std::filesystem::path canonical_source =
         std::filesystem::weakly_canonical(source, filesystem_error);
@@ -231,7 +87,7 @@ bool paths_are_same(
         error = "cannot resolve output path: " + filesystem_error.message();
         return false;
     }
-    same = same_path_ignore_case(canonical_source, canonical_output);
+    same = platform::paths_equal_case_insensitive(canonical_source, canonical_output);
     return true;
 }
 

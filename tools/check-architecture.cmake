@@ -50,6 +50,21 @@ check_forbidden_include(
     "crystal/ide/toolchain.hpp;crystal/ide/project.hpp"
 )
 
+foreach(portable_file IN ITEMS
+    src/workbench/compiler.cpp
+    src/workbench/compiler_tasks.cpp
+    src/workbench/toolchain.cpp
+    src/workbench/toolchain_registry.cpp
+    src/workbench/project.cpp
+    src/cli/main.cpp
+)
+    file(READ "${CRYSTAL_SOURCE_ROOT}/${portable_file}" portable_text)
+    string(FIND "${portable_text}" "#include <windows.h>" windows_position)
+    if(NOT windows_position EQUAL -1)
+        message(FATAL_ERROR "Win32 include leaked into business/presentation file: ${portable_file}")
+    endif()
+endforeach()
+
 function(get_target_link_block target output)
     string(REGEX MATCHALL "target_link_libraries\\(${target}[ \t\r\n]+[^)]*\\)" blocks "${cmake_text}")
     if(blocks STREQUAL "")

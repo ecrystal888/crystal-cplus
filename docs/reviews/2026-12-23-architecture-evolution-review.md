@@ -99,4 +99,6 @@ flowchart TB
 - 路径编码集中为 platform 的 66 行适配器。
 - 单一 `workbench_core` 已移除，架构守卫阻止恢复。
 
-本轮完成 R0 与部分 R2；R1 平台 Win32 收口、project build/state/CLI 继续拆分、R3 应用层统一任务仍是下一阶段。
+本轮完成 R0 与部分 R2；project build/state/CLI 继续拆分和 R3 应用层统一任务仍是下一阶段。
+
+R1 后续补充：Win32 文件身份、原子替换、安全目录、重解析点、树扫描、随机临时目录、跨进程锁和宽字符转换均已迁入 `crystal_platform`；compiler/project/toolchain/CLI 不再包含 `<windows.h>`，architecture guard 已扩展为禁止平台泄漏。R0、R1 均通过 Debug/Release 8/8。

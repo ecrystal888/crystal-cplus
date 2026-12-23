@@ -1,6 +1,7 @@
 #include "crystal/ide/compiler.hpp"
 #include "crystal/ide/project.hpp"
 #include "crystal/ide/toolchain.hpp"
+#include "../workbench/platform_adapter.hpp"
 
 #include <algorithm>
 #include <cstdlib>
@@ -11,10 +12,6 @@
 #include <string>
 #include <string_view>
 #include <vector>
-
-#ifdef _WIN32
-#include <windows.h>
-#endif
 
 namespace {
 
@@ -30,26 +27,7 @@ using crystal::ide::ProjectFile;
 using crystal::ide::RunRequest;
 
 std::string wide_to_utf8(const std::wstring& text) {
-#ifdef _WIN32
-    if (text.empty()) {
-        return {};
-    }
-    const int required = WideCharToMultiByte(
-        CP_UTF8, WC_ERR_INVALID_CHARS, text.data(), static_cast<int>(text.size()),
-        nullptr, 0, nullptr, nullptr);
-    if (required <= 0) {
-        return {};
-    }
-    std::string result(static_cast<std::size_t>(required), '\0');
-    if (WideCharToMultiByte(
-            CP_UTF8, WC_ERR_INVALID_CHARS, text.data(), static_cast<int>(text.size()),
-            result.data(), required, nullptr, nullptr) == 0) {
-        return {};
-    }
-    return result;
-#else
-    return std::string(text.begin(), text.end());
-#endif
+    return crystal::ide::platform::utf8_from_wide(text);
 }
 
 std::optional<std::uint32_t> parse_unsigned(const std::wstring& text) {

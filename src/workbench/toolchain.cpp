@@ -11,10 +11,6 @@
 #include <sstream>
 #include <stdexcept>
 
-#ifdef _WIN32
-#include <windows.h>
-#endif
-
 namespace crystal::ide {
 
 namespace {

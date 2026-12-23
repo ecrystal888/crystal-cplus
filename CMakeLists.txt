@@ -23,6 +23,7 @@ endfunction()
 # Low-level platform adapter. No compiler/project/toolchain knowledge is allowed here.
 add_library(crystal_platform STATIC
     src/workbench/path_codec.cpp
+    src/workbench/platform_win32.cpp
     src/workbench/process.cpp
 )
 crystal_public_library(crystal_platform)
@@ -68,7 +69,7 @@ if(WIN32)
         PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00
     )
     target_link_libraries(crystal_platform PUBLIC kernel32)
-    target_link_libraries(crystal_compiler PRIVATE bcrypt)
+    target_link_libraries(crystal_platform PRIVATE bcrypt)
 endif()
 
 # Composition facade used by current CLI/tests. Future GUI must depend on application

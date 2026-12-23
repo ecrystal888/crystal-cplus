@@ -2,6 +2,7 @@
 
 #include "crystal/ide/toolchain.hpp"
 #include "path_codec.hpp"
+#include "platform_adapter.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -14,9 +15,6 @@
 #include <sstream>
 #include <type_traits>
 
-#ifdef _WIN32
-#include <windows.h>
-#endif
 
 namespace crystal::ide {
 
@@ -62,94 +60,14 @@ bool validate_contained_path(
     const std::filesystem::path& root,
     const std::filesystem::path& candidate,
     std::string& error) {
-    const std::filesystem::path relative = candidate.lexically_relative(root);
-    if (relative.empty() && candidate.lexically_normal() != root.lexically_normal()) {
-        error = "path is outside the project root: " + path_utf8(candidate);
-        return false;
-    }
-    std::filesystem::path current = root;
-    for (const auto& component : relative) {
-        if (component == "..") {
-            error = "path escapes the project root: " + path_utf8(candidate);
-            return false;
-        }
-        if (component == ".") {
-            continue;
-        }
-        current /= component;
-#ifdef _WIN32
-        const DWORD attributes = GetFileAttributesW(current.c_str());
-        if (attributes == INVALID_FILE_ATTRIBUTES) {
-            const DWORD attribute_error = GetLastError();
-            if (attribute_error == ERROR_FILE_NOT_FOUND
-                || attribute_error == ERROR_PATH_NOT_FOUND) {
-                continue;
-            }
-            error = "cannot inspect project path component: "
-                  + std::error_code(
-                        static_cast<int>(attribute_error), std::system_category())
-                        .message();
-            return false;
-        }
-        if ((attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
-            error = "project path contains a junction or symbolic link: "
-                  + path_utf8(current);
-            return false;
-        }
-#else
-        std::error_code status_error;
-        const auto status = std::filesystem::symlink_status(current, status_error);
-        if (!status_error && std::filesystem::is_symlink(status)) {
-            error = "project path contains a symbolic link: " + path_utf8(current);
-            return false;
-        }
-#endif
-    }
-    return true;
+    return platform::validate_contained_path(root, candidate, error);
 }
 
 bool ensure_safe_directory(
     const std::filesystem::path& root,
     const std::filesystem::path& directory,
     std::string& error) {
-    if (!validate_contained_path(root, directory, error)) {
-        return false;
-    }
-    std::filesystem::path current = root;
-    for (const auto& component : directory.lexically_relative(root)) {
-        if (component == ".") {
-            continue;
-        }
-        current /= component;
-#ifdef _WIN32
-        if (CreateDirectoryW(current.c_str(), nullptr) == 0) {
-            const DWORD create_error = GetLastError();
-            if (create_error != ERROR_ALREADY_EXISTS) {
-                error = "cannot create safe project directory: "
-                      + std::error_code(
-                            static_cast<int>(create_error), std::system_category())
-                            .message();
-                return false;
-            }
-        }
-        const DWORD attributes = GetFileAttributesW(current.c_str());
-        if (attributes == INVALID_FILE_ATTRIBUTES
-            || (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0
-            || (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
-            error = "project build directory is not a safe directory: "
-                  + path_utf8(current);
-            return false;
-        }
-#else
-        std::error_code create_error;
-        std::filesystem::create_directory(current, create_error);
-        if (create_error) {
-            error = "cannot create safe project directory: " + create_error.message();
-            return false;
-        }
-#endif
-    }
-    return true;
+    return platform::ensure_safe_directory(root, directory, error);
 }
 
 Json target_to_json(const ProjectTarget& target) {
@@ -209,25 +127,10 @@ bool write_json_atomic(
             return false;
         }
     }
-#ifdef _WIN32
-    const bool replaced = MoveFileExW(
-        temporary.c_str(),
-        path.c_str(),
-        MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
-    if (!replaced) {
-        error = std::error_code(static_cast<int>(GetLastError()), std::system_category())
-                    .message();
+    if (!platform::replace_file(temporary, path, error)) {
         std::filesystem::remove(temporary, filesystem_error);
         return false;
     }
-#else
-    std::filesystem::rename(temporary, path, filesystem_error);
-    if (filesystem_error) {
-        error = filesystem_error.message();
-        std::filesystem::remove(temporary, filesystem_error);
-        return false;
-    }
-#endif
     return true;
 }
 
@@ -311,75 +214,17 @@ constexpr std::size_t json_depth_limit = 64;
 
 class ProjectBuildLock final {
 public:
-    ProjectBuildLock() = default;
-    ProjectBuildLock(const ProjectBuildLock&) = delete;
-    ProjectBuildLock& operator=(const ProjectBuildLock&) = delete;
-    ~ProjectBuildLock() { release(); }
-
     bool acquire(const std::filesystem::path& project_root, std::string& error) {
         const std::filesystem::path lock_path = project_root / ".crystal-build.lock";
-#ifdef _WIN32
-        const DWORD existing = GetFileAttributesW(lock_path.c_str());
-        if (existing != INVALID_FILE_ATTRIBUTES
-            && (existing & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
-            error = "project build lock is a reparse point";
-            return false;
-        }
-        handle_ = CreateFileW(
-            lock_path.c_str(),
-            GENERIC_READ | GENERIC_WRITE,
-            0,
-            nullptr,
-            OPEN_ALWAYS,
-            FILE_ATTRIBUTE_NORMAL,
-            nullptr);
-        if (handle_ == INVALID_HANDLE_VALUE) {
-            const DWORD open_error = GetLastError();
-            if (open_error == ERROR_SHARING_VIOLATION
-                || open_error == ERROR_LOCK_VIOLATION) {
-                error = "project build is already in progress";
-            } else {
-                error = "cannot acquire project build lock: "
-                      + std::error_code(
-                            static_cast<int>(open_error), std::system_category())
-                            .message();
-            }
-            return false;
-        }
-#else
-        lock_path_ = lock_path;
-        std::error_code filesystem_error;
-        if (!std::filesystem::create_directory(lock_path, filesystem_error)) {
-            error = "project build is already in progress";
-            return false;
-        }
-        non_windows_directory_lock_ = true;
-#endif
-        return true;
-    }
-
-    void release() noexcept {
-#ifdef _WIN32
-        if (handle_ != INVALID_HANDLE_VALUE) {
-            CloseHandle(handle_);
-            handle_ = INVALID_HANDLE_VALUE;
-        }
-#else
-        if (non_windows_directory_lock_) {
-            std::error_code ignored;
-            std::filesystem::remove(lock_path_, ignored);
-            non_windows_directory_lock_ = false;
-        }
-#endif
+        std::string busy_error = "project build is already in progress";
+        return lock_.acquire(
+            lock_path,
+            error,
+            busy_error);
     }
 
 private:
-#ifdef _WIN32
-    HANDLE handle_{INVALID_HANDLE_VALUE};
-#else
-    std::filesystem::path lock_path_;
-    bool non_windows_directory_lock_{false};
-#endif
+    platform::FileLock lock_;
 };
 
 std::vector<ProjectTarget> parse_targets(
@@ -1029,38 +874,18 @@ bool ProjectBuildService::clean(
     if (!std::filesystem::exists(build_root, filesystem_error)) {
         return !filesystem_error;
     }
-#ifdef _WIN32
-    const DWORD attributes = GetFileAttributesW(build_root.c_str());
-    if (attributes == INVALID_FILE_ATTRIBUTES
-        || (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
-        error = "refusing to clean a reparse-point build directory";
+    if (!platform::validate_contained_path(project.root, build_root, error)) {
         return false;
     }
-#endif
-    std::filesystem::recursive_directory_iterator iterator(
-        build_root,
-        std::filesystem::directory_options::skip_permission_denied,
-        filesystem_error);
-    const std::filesystem::recursive_directory_iterator end;
-    while (!filesystem_error && iterator != end) {
-#ifdef _WIN32
-        const DWORD child_attributes = GetFileAttributesW(iterator->path().c_str());
-        if (child_attributes != INVALID_FILE_ATTRIBUTES
-            && (child_attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
-            error = "refusing to clean a build tree containing a junction or symbolic link: "
-                  + path_utf8(iterator->path());
-            return false;
-        }
-#else
-        if (iterator->is_symlink(filesystem_error)) {
-            error = "refusing to clean a build tree containing a symbolic link";
-            return false;
-        }
-#endif
-        iterator.increment(filesystem_error);
+    std::filesystem::path offending;
+    std::string inspect_error;
+    if (platform::tree_contains_reparse_point(build_root, offending, inspect_error)) {
+        error = "refusing to clean a build tree containing a junction or symbolic link: "
+              + path_utf8(offending);
+        return false;
     }
-    if (filesystem_error) {
-        error = "cannot inspect project build tree: " + filesystem_error.message();
+    if (!inspect_error.empty()) {
+        error = "cannot inspect project build tree: " + inspect_error;
         return false;
     }
     std::filesystem::remove_all(build_root, filesystem_error);
