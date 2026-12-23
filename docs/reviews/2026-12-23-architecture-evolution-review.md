@@ -149,3 +149,5 @@ R2 适配器文件拆补充：CompilerAdapter 的目标参数与链接实现独�
 实时构建进度推进：新增 `project_progress` 和 `ProjectBuildProgress`，`TaskEvent` 暴露 completed/total/rebuilt/skipped units 与 elapsed milliseconds；并行单元完成时即时串行发布，调度器合并旧 `on_event`，不产生重复事件。Debug/Release 9/9，Release 两次清洁构建 SHA-256 均为 `8256779F783420E92077987ABAB8BD42F84719E52764BF9BCA1DE928E400D6F4`。
 
 终态进度一致性补充：TaskScheduler 保留每个项目任务最近富进度，终态 TaskEvent 与 TaskSnapshot 同步 completed/total/rebuilt/skipped/elapsed 字段。Debug/Release 9/9，Release 两次清洁构建 SHA-256 均为 `68A863F9AF2BC6F1C8A00D32209BCF8A4F16648EB7B76B6017A85907E044AF8A`。
+
+受信任外部 Include 根推进：新增 ADR-0008，工具链注册表/CLI/WorkbenchSession 支持 `trustedIncludeDirectories`/`--trusted-include`；构建自动注入 `-I`，外部已引用头按绝对路径签名增量跟踪，未登记依赖仍返回 path_escape。Debug/Release 9/9，Release 两次清洁构建 SHA-256 均为 `A43C32AFE43A7F95505CFEF890C4D5B50BA7E9D98DF8BCDD7EFD06EDF650FD2F`。

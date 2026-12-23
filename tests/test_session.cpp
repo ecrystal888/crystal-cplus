@@ -126,6 +126,7 @@ RP_TEST("session") {
     registration.root = std::filesystem::path(CRYSTAL_TEST_MINGW_ROOT);
     registration.source = ToolchainSource::user;
     registration.debug_arguments = {"-g1"};
+    registration.trusted_include_directories = {root};
     RP_REQUIRE(session.add_toolchain(std::move(registration)).has_value());
 
     ToolchainUpdate update;
@@ -151,6 +152,8 @@ RP_TEST("session") {
     RP_REQUIRE_EQ(local->profiles[0].compiler_arguments[0], std::string("-g1"));
     RP_REQUIRE_EQ(local->profiles[1].compiler_arguments.size(), std::size_t{1});
     RP_REQUIRE_EQ(local->profiles[1].compiler_arguments[0], std::string("-O1"));
+    RP_REQUIRE_EQ(local->trusted_include_directories.size(), std::size_t{1});
+    RP_REQUIRE_EQ(local->trusted_include_directories[0], root.lexically_normal());
 
     const auto protected_bundle = session.remove_toolchain("mingw");
     RP_REQUIRE(!protected_bundle.has_value());

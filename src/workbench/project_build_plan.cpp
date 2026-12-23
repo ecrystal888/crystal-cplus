@@ -79,6 +79,10 @@ std::string target_signature(
     for (const std::string& value : profile.compiler_arguments) {
         signature << "A:" << value << '|';
     }
+    for (const std::filesystem::path& directory :
+         toolchain.trusted_include_directories) {
+        signature << "P:" << path_utf8(directory) << '|';
+    }
     for (std::size_t index = 0; index < target.source_files.size(); ++index) {
         signature << "S:" << index << ':' << target.source_files[index] << '|';
     }
@@ -104,6 +108,31 @@ Result<std::vector<std::string>> resolve_include_arguments(
             });
         }
         arguments.push_back(relative.generic_string());
+    }
+    return arguments;
+}
+
+Result<std::vector<std::string>> trusted_include_arguments(
+    const ToolchainDefinition& toolchain) {
+    std::vector<std::string> arguments;
+    for (const std::filesystem::path& directory :
+         toolchain.trusted_include_directories) {
+        std::error_code filesystem_error;
+        if (!std::filesystem::is_directory(directory, filesystem_error)
+            || filesystem_error) {
+            return std::unexpected(Error{
+                ErrorCode::toolchain_unavailable,
+                "trusted include directory is missing: " + path_utf8(directory),
+            });
+        }
+        if (!is_ascii(directory)) {
+            return std::unexpected(Error{
+                ErrorCode::unsupported,
+                "trusted include directory encoding is unsupported: "
+                    + path_utf8(directory),
+            });
+        }
+        arguments.push_back(path_utf8(directory));
     }
     return arguments;
 }

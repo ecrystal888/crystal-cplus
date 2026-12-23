@@ -39,6 +39,7 @@ using detail::save_target_state;
 using detail::snapshot_dependency_paths;
 using detail::source_timestamp;
 using detail::target_signature;
+using detail::trusted_include_arguments;
 
 ErrorCode path_failure_code(const std::string& error) {
     if (error.find("project") != std::string::npos
@@ -179,6 +180,7 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
                     project,
                     previous->second.dependencies,
                     previous_state.dependency_files,
+                    toolchain->trusted_include_directories,
                     dependency_cache);
             }
             const bool needs_compile =
@@ -220,6 +222,17 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
                 target_result.error_message = include_arguments.error().message;
                 break;
             }
+            const auto trusted_arguments = trusted_include_arguments(*toolchain);
+            if (!trusted_arguments) {
+                target_result.error_code = trusted_arguments.error().code;
+                target_result.error_message = trusted_arguments.error().message;
+                break;
+            }
+            std::vector<std::string> compiler_include_arguments = *include_arguments;
+            compiler_include_arguments.insert(
+                compiler_include_arguments.end(),
+                trusted_arguments->begin(),
+                trusted_arguments->end());
 
             BuildRequest compile;
             compile.source = source;
@@ -228,7 +241,7 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
             compile.configuration = request.configuration;
             compile.compiler_arguments = CompilerService::target_compile_arguments(
                 profile.compiler_arguments,
-                *include_arguments,
+                compiler_include_arguments,
                 target.definitions);
             compile.use_profile_arguments = true;
             compile.compile_only = true;
@@ -309,6 +322,7 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
                         project,
                         plan.source,
                         outcome.result.dependencies,
+                        toolchain->trusted_include_directories,
                         current_dependency_files,
                         dependency_cache,
                         outcome.compile_started);
@@ -343,7 +357,8 @@ ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request
             project,
             *path_snapshot,
             current_units,
-            current_dependency_files);
+            current_dependency_files,
+            toolchain->trusted_include_directories);
         if (!stable_inputs) {
             target_result.error_code = stable_inputs.error().code;
             target_result.error_message = stable_inputs.error().message;

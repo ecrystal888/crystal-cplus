@@ -24,6 +24,38 @@ Status save_registry(
     return {};
 }
 
+Result<std::vector<std::filesystem::path>> normalize_trusted_includes(
+    const std::vector<std::filesystem::path>& directories) {
+    std::vector<std::filesystem::path> normalized;
+    for (const std::filesystem::path& directory : directories) {
+        if (directory.empty()) {
+            return std::unexpected(Error{
+                ErrorCode::invalid_argument,
+                "trusted include directory cannot be empty",
+            });
+        }
+        std::error_code filesystem_error;
+        const std::filesystem::path absolute =
+            std::filesystem::absolute(directory, filesystem_error);
+        if (filesystem_error) {
+            return std::unexpected(Error{
+                ErrorCode::invalid_argument,
+                "cannot resolve trusted include directory: "
+                    + filesystem_error.message(),
+            });
+        }
+        const std::filesystem::path candidate = absolute.lexically_normal();
+        const auto duplicate = std::find_if(
+            normalized.begin(), normalized.end(), [&candidate](const auto& existing) {
+                return platform::paths_equal_case_insensitive(existing, candidate);
+            });
+        if (duplicate == normalized.end()) {
+            normalized.push_back(candidate);
+        }
+    }
+    return normalized;
+}
+
 Status lock_registry(
     const std::filesystem::path& path,
     platform::FileLock& lock) {
@@ -155,6 +187,12 @@ Status WorkbenchSession::add_toolchain(ToolchainRegistration registration) {
         std::move(registration.name),
         registration.root,
         registration.source);
+    const auto trusted_includes =
+        normalize_trusted_includes(registration.trusted_include_directories);
+    if (!trusted_includes) {
+        return std::unexpected(trusted_includes.error());
+    }
+    definition.trusted_include_directories = *trusted_includes;
     if (!registration.debug_arguments.empty() && !definition.profiles.empty()) {
         definition.profiles[0].compiler_arguments = std::move(registration.debug_arguments);
     }
@@ -198,6 +236,14 @@ Status WorkbenchSession::update_toolchain(ToolchainUpdate update) {
     }
     if (update.root) {
         definition.root = std::move(*update.root);
+    }
+    if (!update.trusted_include_directories.empty()) {
+        const auto trusted_includes =
+            normalize_trusted_includes(update.trusted_include_directories);
+        if (!trusted_includes) {
+            return std::unexpected(trusted_includes.error());
+        }
+        definition.trusted_include_directories = *trusted_includes;
     }
     if (!update.debug_arguments.empty() && !definition.profiles.empty()) {
         definition.profiles[0].compiler_arguments = std::move(update.debug_arguments);

@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -32,16 +33,19 @@ using DependencySignatureCache =
 [[nodiscard]] std::optional<DependencyObservation> observe_dependency_file(
     const ProjectFile& project,
     const std::string& relative,
+    std::span<const std::filesystem::path> trusted_include_directories,
     std::string& error);
 [[nodiscard]] bool dependencies_are_current(
     const ProjectFile& project,
     const std::vector<std::string>& dependencies,
     const std::map<std::string, DependencyState>& previous_files,
+    std::span<const std::filesystem::path> trusted_include_directories,
     DependencySignatureCache& cache);
 [[nodiscard]] Result<std::vector<std::string>> capture_project_dependencies(
     const ProjectFile& project,
     const std::filesystem::path& source,
     const std::vector<std::filesystem::path>& compiler_dependencies,
+    std::span<const std::filesystem::path> trusted_include_directories,
     std::map<std::string, DependencyState>& current_files,
     DependencySignatureCache& cache,
     std::filesystem::file_time_type compile_started);
@@ -49,6 +53,7 @@ using DependencySignatureCache =
     const ProjectFile& project,
     const DependencyPathSnapshot& expected_path_snapshot,
     const std::map<std::string, UnitState>& units,
-    const std::map<std::string, DependencyState>& dependency_files);
+    const std::map<std::string, DependencyState>& dependency_files,
+    std::span<const std::filesystem::path> trusted_include_directories);
 
 }  // namespace crystal::ide::detail

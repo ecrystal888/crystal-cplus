@@ -36,12 +36,13 @@
 
 - Debug CTest：9/9 通过
 - Release CTest：9/9 通过
-- Release 连续两次清洁构建 SHA-256：`68A863F9AF2BC6F1C8A00D32209BCF8A4F16648EB7B76B6017A85907E044AF8A`
+- Release 连续两次清洁构建 SHA-256：`A43C32AFE43A7F95505CFEF890C4D5B50BA7E9D98DF8BCDD7EFD06EDF650FD2F`
 - `tests/test_project.cpp`：覆盖共享依赖选择性重建、传递依赖、内容/时间戳/大小冲突、`__has_include`、遮蔽、缺失恢复、旧状态迁移、项目外依赖和状态去重结构。
 - `tests/test_compiler.cpp`：覆盖 depfile 解析成功/失败、资源上限、中文与空格路径、参数覆盖防护。
 - 并行迭代：`project_compile` 有界编译池、`--jobs N`、共享取消、回调串行化和稳定结果合并已通过并发生成警告回归。
 - 进度迭代：`project_progress` 实时统计完成/总数/重建/缓存与耗时，`TaskEvent` 富字段及旧 `on_event` 兼容已通过并行回调回归。
 - 终态进度：任务终态事件和 `TaskSnapshot` 保留最终进度，GUI 轮询和完成通知得到一致数据。
+- 受信任 SDK：工具链注册表持久化受信任 include 根，自动注入编译参数并跟踪外部已引用头文件，未登记外部头继续被拒绝。
 
 ## 已接受边界
 
@@ -53,6 +54,6 @@
 
 1. 引入项目文件监视或目录代次，减少全项目路径集合扫描和新增文件导致的保守重建。
 2. 按编译单元耗时与依赖图进一步优化并行调度策略。
-3. 为外部只读 SDK 设计显式受信任 include 根，而不是放宽 containment。
-4. 继续迁移 `ProcessResult`/`ToolchainInfo`/注册表文本错误到稳定分类。
+3. 继续迁移 `ProcessResult`/`ToolchainInfo`/注册表文本错误到稳定分类。
+4. 为核心构建增加文件监视或目录代次，降低项目路径集合扫描成本。
 5. 核心构建验收完成后，进入受许可证决策约束的 G4B Qt 工作台与 GDB/MI。

@@ -27,6 +27,7 @@ struct ToolchainRegistration {
     bool replace_existing{false};
     std::vector<std::string> debug_arguments;
     std::vector<std::string> release_arguments;
+    std::vector<std::filesystem::path> trusted_include_directories;
 };
 
 struct ToolchainUpdate {
@@ -35,6 +36,7 @@ struct ToolchainUpdate {
     std::optional<std::filesystem::path> root;
     std::vector<std::string> debug_arguments;
     std::vector<std::string> release_arguments;
+    std::vector<std::filesystem::path> trusted_include_directories;
 };
 
 class WorkbenchSession final {

@@ -73,12 +73,17 @@ Json definition_to_json(const ToolchainDefinition& definition) {
             {"compilerArguments", profile.compiler_arguments},
         });
     }
+    Json trusted_includes = Json::array();
+    for (const std::filesystem::path& directory : definition.trusted_include_directories) {
+        trusted_includes.push_back(path_utf8(directory));
+    }
     return {
         {"id", definition.id},
         {"name", definition.name},
         {"root", path_utf8(definition.root)},
         {"source", toolchain_source_name(definition.source)},
         {"enabled", definition.enabled},
+        {"trustedIncludeDirectories", trusted_includes},
         {"profiles", profiles},
     };
 }
@@ -128,6 +133,15 @@ bool ToolchainRegistry::load_from_file(
             }
             definition.source = *source;
             definition.enabled = item.value("enabled", true);
+            if (item.contains("trustedIncludeDirectories")) {
+                for (const Json& directory : item.at("trustedIncludeDirectories")) {
+                    definition.trusted_include_directories.push_back(
+                        path_from_utf8(directory.get<std::string>()));
+                    if (definition.trusted_include_directories.back().empty()) {
+                        throw std::runtime_error("invalid UTF-8 trusted include directory");
+                    }
+                }
+            }
             definition.profiles.clear();
             for (const Json& profile : item.at("profiles")) {
                 definition.profiles.push_back(BuildProfile{

@@ -26,5 +26,7 @@ namespace crystal::ide::detail {
     const ProjectFile& project,
     const ProjectTarget& target,
     const std::filesystem::path& source);
+[[nodiscard]] Result<std::vector<std::string>> trusted_include_arguments(
+    const ToolchainDefinition& toolchain);
 
 }  // namespace crystal::ide::detail

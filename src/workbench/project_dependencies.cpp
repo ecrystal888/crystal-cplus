@@ -71,10 +71,34 @@ Result<DependencyPathSnapshot> snapshot_dependency_paths(const ProjectFile& proj
 std::optional<DependencyObservation> observe_dependency_file(
     const ProjectFile& project,
     const std::string& relative,
+    std::span<const std::filesystem::path> trusted_include_directories,
     std::string& error) {
-    const std::filesystem::path path = project.resolve_project_path(relative, error);
-    if (path.empty()) {
+    const std::filesystem::path key = path_from_utf8(relative);
+    if (key.empty()) {
+        error = "dependency path is not valid UTF-8";
         return std::nullopt;
+    }
+    std::filesystem::path path;
+    if (key.is_absolute()) {
+        bool trusted = false;
+        for (const std::filesystem::path& root : trusted_include_directories) {
+            std::string trust_error;
+            if (platform::validate_contained_path(root, key, trust_error)) {
+                trusted = true;
+                break;
+            }
+        }
+        if (!trusted) {
+            error = "dependency is outside project and trusted include roots: "
+                  + relative;
+            return std::nullopt;
+        }
+        path = key.lexically_normal();
+    } else {
+        path = project.resolve_project_path(relative, error);
+        if (path.empty()) {
+            return std::nullopt;
+        }
     }
     std::error_code filesystem_error;
     if (!std::filesystem::is_regular_file(path, filesystem_error)) {
@@ -110,6 +134,7 @@ bool dependencies_are_current(
     const ProjectFile& project,
     const std::vector<std::string>& dependencies,
     const std::map<std::string, DependencyState>& previous_files,
+    std::span<const std::filesystem::path> trusted_include_directories,
     DependencySignatureCache& cache) {
     for (const std::string& dependency : dependencies) {
         const auto previous = previous_files.find(dependency);
@@ -119,8 +144,8 @@ bool dependencies_are_current(
         auto cached = cache.find(dependency);
         if (cached == cache.end()) {
             std::string error;
-            const auto observation =
-                observe_dependency_file(project, dependency, error);
+            const auto observation = observe_dependency_file(
+                project, dependency, trusted_include_directories, error);
             cached = cache.emplace(dependency, observation).first;
         }
         if (!cached->second
@@ -137,6 +162,7 @@ Result<std::vector<std::string>> capture_project_dependencies(
     const ProjectFile& project,
     const std::filesystem::path& source,
     const std::vector<std::filesystem::path>& compiler_dependencies,
+    std::span<const std::filesystem::path> trusted_include_directories,
     std::map<std::string, DependencyState>& current_files,
     DependencySignatureCache& cache,
     std::filesystem::file_time_type compile_started) {
@@ -145,19 +171,38 @@ Result<std::vector<std::string>> capture_project_dependencies(
         if (platform::paths_equal_case_insensitive(source, dependency)) {
             continue;
         }
+        std::string key;
         std::string containment_error;
-        if (!platform::validate_contained_path(
+        if (platform::validate_contained_path(
                 project.root, dependency, containment_error)) {
-            return std::unexpected(Error{
-                ErrorCode::path_escape,
-                "compiler dependency escapes project root: "
-                    + path_utf8(dependency) + " (" + containment_error + ")",
-            });
+            const std::filesystem::path relative_path =
+                dependency.lexically_relative(project.root).lexically_normal();
+            key = path_utf8(relative_path);
+            if (relative_path.empty() || key.empty()) {
+                return std::unexpected(Error{
+                    ErrorCode::unsupported,
+                    "compiler dependency path encoding is unsupported",
+                });
+            }
+        } else {
+            bool trusted = false;
+            for (const std::filesystem::path& root : trusted_include_directories) {
+                std::string trust_error;
+                if (platform::validate_contained_path(root, dependency, trust_error)) {
+                    trusted = true;
+                    break;
+                }
+            }
+            if (!trusted) {
+                return std::unexpected(Error{
+                    ErrorCode::path_escape,
+                    "compiler dependency escapes project and trusted roots: "
+                        + path_utf8(dependency) + " (" + containment_error + ")",
+                });
+            }
+            key = path_utf8(dependency.lexically_normal());
         }
-        const std::filesystem::path relative_path =
-            dependency.lexically_relative(project.root).lexically_normal();
-        const std::string key = path_utf8(relative_path);
-        if (relative_path.empty() || key.empty()) {
+        if (key.empty()) {
             return std::unexpected(Error{
                 ErrorCode::unsupported,
                 "compiler dependency path encoding is unsupported",
@@ -166,7 +211,8 @@ Result<std::vector<std::string>> capture_project_dependencies(
         auto cached = cache.find(key);
         if (cached == cache.end()) {
             std::string error;
-            const auto observation = observe_dependency_file(project, key, error);
+            const auto observation = observe_dependency_file(
+                project, key, trusted_include_directories, error);
             cached = cache.emplace(key, observation).first;
             if (!observation) {
                 return std::unexpected(Error{ErrorCode::io_error, std::move(error)});
@@ -195,7 +241,8 @@ Status verify_target_inputs_stable(
     const ProjectFile& project,
     const DependencyPathSnapshot& expected_path_snapshot,
     const std::map<std::string, UnitState>& units,
-    const std::map<std::string, DependencyState>& dependency_files) {
+    const std::map<std::string, DependencyState>& dependency_files,
+    std::span<const std::filesystem::path> trusted_include_directories) {
     const auto path_snapshot = snapshot_dependency_paths(project);
     if (!path_snapshot) {
         return std::unexpected(path_snapshot.error());
@@ -214,7 +261,11 @@ Status verify_target_inputs_stable(
     }
     DependencySignatureCache cache;
     if (!dependencies_are_current(
-            project, dependencies, dependency_files, cache)) {
+            project,
+            dependencies,
+            dependency_files,
+            trusted_include_directories,
+            cache)) {
         return std::unexpected(Error{
             ErrorCode::conflict,
             "dependency changed during target build",

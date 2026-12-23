@@ -75,6 +75,7 @@ RP_TEST("toolchain") {
         "Bundled MinGW",
         std::filesystem::path(CRYSTAL_TEST_MINGW_ROOT),
         crystal::ide::ToolchainSource::bundled);
+    bundled.trusted_include_directories = {registry_directory};
     RP_REQUIRE(registry.add_or_update(std::move(bundled), false, error));
     RP_REQUIRE_EQ(registry.default_toolchain_id(), std::string("bundled-mingw"));
     RP_REQUIRE(registry.save_to_file(registry_path, error));
@@ -85,6 +86,8 @@ RP_TEST("toolchain") {
     RP_REQUIRE(loaded_bundled != nullptr);
     RP_REQUIRE(loaded_bundled->probe.complete());
     RP_REQUIRE_EQ(loaded_bundled->profiles.size(), std::size_t{2});
+    RP_REQUIRE_EQ(loaded_bundled->trusted_include_directories.size(), std::size_t{1});
+    RP_REQUIRE_EQ(loaded_bundled->trusted_include_directories[0], registry_directory);
     const std::filesystem::path bundled_root = loaded_bundled->root;
 
     auto user = crystal::ide::create_toolchain_definition(

@@ -25,6 +25,7 @@ int command_toolchain_registry(const std::vector<std::wstring>& arguments) {
     std::string source_name = "user";
     std::vector<std::string> debug_arguments;
     std::vector<std::string> release_arguments;
+    std::vector<std::filesystem::path> trusted_includes;
     bool replace = false;
     for (std::size_t index = 1; index < arguments.size(); ++index) {
         const std::wstring& option = arguments[index];
@@ -50,6 +51,8 @@ int command_toolchain_registry(const std::vector<std::wstring>& arguments) {
             debug_arguments.push_back(wide_to_utf8(arguments[++index]));
         } else if (option == L"--release-arg") {
             release_arguments.push_back(wide_to_utf8(arguments[++index]));
+        } else if (option == L"--trusted-include") {
+            trusted_includes.emplace_back(arguments[++index]);
         } else {
             write_stderr("unknown registry option: " + wide_to_utf8(option) + "\n");
             return 2;
@@ -106,6 +109,7 @@ int command_toolchain_registry(const std::vector<std::wstring>& arguments) {
             registration.replace_existing = replace;
             registration.debug_arguments = std::move(debug_arguments);
             registration.release_arguments = std::move(release_arguments);
+            registration.trusted_include_directories = std::move(trusted_includes);
             const auto added = session.add_toolchain(std::move(registration));
             if (!added) {
                 write_stderr("toolchain registry: " + added.error().message + "\n");
@@ -122,6 +126,7 @@ int command_toolchain_registry(const std::vector<std::wstring>& arguments) {
             }
             update.debug_arguments = std::move(debug_arguments);
             update.release_arguments = std::move(release_arguments);
+            update.trusted_include_directories = std::move(trusted_includes);
             const auto updated = session.update_toolchain(std::move(update));
             if (!updated) {
                 write_stderr("toolchain registry: " + updated.error().message + "\n");

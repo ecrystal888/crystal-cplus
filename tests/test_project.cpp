@@ -69,6 +69,11 @@ RP_TEST("project") {
     const std::filesystem::path root = project_test_root();
     const std::filesystem::path projects = root / "projects";
     const std::filesystem::path registry_path = root / "工具链.json";
+    const std::filesystem::path trusted_sdk_root =
+        std::filesystem::temp_directory_path()
+        / ("crystal-trusted-sdk-"
+           + std::to_string(
+               std::chrono::steady_clock::now().time_since_epoch().count()));
     ToolchainRegistry registry;
     std::string error;
     auto definition = crystal::ide::create_toolchain_definition(
@@ -377,6 +382,61 @@ RP_TEST("project") {
     RP_REQUIRE(!external_dependency_build.success);
     RP_REQUIRE(external_dependency_build.error_code == ErrorCode::path_escape);
 
+    const std::filesystem::path trusted_sdk_include =
+        trusted_sdk_root / "include";
+    std::filesystem::create_directories(trusted_sdk_include);
+    {
+        std::ofstream output(
+            trusted_sdk_include / "trusted.hpp",
+            std::ios::binary | std::ios::trunc);
+        output << "#pragma once\n#define TRUSTED_VALUE 5\n";
+    }
+    auto trusted_toolchain = crystal::ide::create_toolchain_definition(
+        "trusted",
+        "Trusted SDK",
+        std::filesystem::path(CRYSTAL_TEST_MINGW_ROOT),
+        ToolchainSource::bundled);
+    trusted_toolchain.trusted_include_directories = {trusted_sdk_include};
+    RP_REQUIRE(registry.add_or_update(
+        std::move(trusted_toolchain), false, error));
+    RP_REQUIRE(registry.save_to_file(registry_path, error));
+    const auto trusted_project = crystal::ide::create_project_from_template(
+        "console-c", "TrustedSdk", projects / "trusted-sdk-project");
+    RP_REQUIRE(trusted_project.success);
+    {
+        std::ofstream output(
+            projects / "trusted-sdk-project/src/main.c",
+            std::ios::binary | std::ios::trunc);
+        output << "#include <stdio.h>\n"
+                  "#include \"trusted.hpp\"\n"
+                  "int main(void) { printf(\"%d\", TRUSTED_VALUE); return 0; }\n";
+    }
+    request.project_file = trusted_project.project_file;
+    request.toolchain_id = "trusted";
+    const auto trusted_first = ProjectBuildService::build(request);
+    RP_REQUIRE_EQ(trusted_first.targets[0].error_message, std::string());
+    RP_REQUIRE(trusted_first.success);
+    const auto trusted_run_before = ProgramRunner::run(RunRequest{
+        .executable = trusted_first.targets[0].output_file,
+    });
+    RP_REQUIRE(trusted_run_before.started);
+    RP_REQUIRE_EQ(trusted_run_before.standard_output, std::string("5"));
+    {
+        std::ofstream output(
+            trusted_sdk_include / "trusted.hpp",
+            std::ios::binary | std::ios::trunc);
+        output << "#pragma once\n#define TRUSTED_VALUE 6\n";
+    }
+    const auto trusted_second = ProjectBuildService::build(request);
+    RP_REQUIRE(trusted_second.success);
+    RP_REQUIRE_EQ(trusted_second.targets[0].rebuilt_units.size(), std::size_t{1});
+    const auto trusted_run_after = ProgramRunner::run(RunRequest{
+        .executable = trusted_second.targets[0].output_file,
+    });
+    RP_REQUIRE(trusted_run_after.started);
+    RP_REQUIRE_EQ(trusted_run_after.standard_output, std::string("6"));
+    request.toolchain_id = "mingw";
+
     const auto same_time_created = crystal::ide::create_project_from_template(
         "console-c", "SameTime", projects / "same-time");
     RP_REQUIRE(same_time_created.success);
@@ -584,4 +644,5 @@ RP_TEST("project") {
         projects / "junction-build/.crystal-build/release/app/obj", ignored);
 #endif
     std::filesystem::remove_all(root, ignored);
+    std::filesystem::remove_all(trusted_sdk_root, ignored);
 }

@@ -50,6 +50,7 @@ struct ToolchainDefinition {
     ToolchainSource source{ToolchainSource::user};
     bool enabled{true};
     ToolchainInfo probe;
+    std::vector<std::filesystem::path> trusted_include_directories;
     std::vector<BuildProfile> profiles;
 };
 

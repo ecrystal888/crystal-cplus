@@ -135,6 +135,7 @@ RP_TEST("cli") {
             "--name", "CLI Toolchain",
             "--root", CRYSTAL_TEST_MINGW_ROOT,
             "--source", "bundled",
+            "--trusted-include", CRYSTAL_TEST_MINGW_ROOT,
         },
         .timeout_milliseconds = 30U * 1000U,
     });
