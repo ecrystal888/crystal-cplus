@@ -1,0 +1,86 @@
+if(NOT DEFINED CRYSTAL_SOURCE_ROOT)
+    message(FATAL_ERROR "CRYSTAL_SOURCE_ROOT is required")
+endif()
+
+file(READ "${CRYSTAL_SOURCE_ROOT}/CMakeLists.txt" cmake_text)
+foreach(required_target IN ITEMS
+    crystal_platform
+    crystal_compiler
+    crystal_toolchain
+    crystal_project
+    crystal_workbench
+)
+    string(FIND "${cmake_text}" "add_library(${required_target}" target_position)
+    if(target_position EQUAL -1)
+        message(FATAL_ERROR "Missing architecture target: ${required_target}")
+    endif()
+endforeach()
+if(cmake_text MATCHES "add_library\\(workbench_core")
+    message(FATAL_ERROR "Monolithic workbench_core target must not return")
+endif()
+
+function(check_forbidden_include file patterns)
+    file(READ "${CRYSTAL_SOURCE_ROOT}/${file}" source_text)
+    foreach(pattern IN LISTS patterns)
+        string(FIND "${source_text}" "#include \"${pattern}" position)
+        if(NOT position EQUAL -1)
+            message(FATAL_ERROR "Forbidden architecture dependency ${pattern} in ${file}")
+        endif()
+    endforeach()
+endfunction()
+
+check_forbidden_include(
+    "src/workbench/process.cpp"
+    "crystal/ide/compiler.hpp;crystal/ide/toolchain.hpp;crystal/ide/project.hpp"
+)
+check_forbidden_include(
+    "src/workbench/toolchain.cpp"
+    "crystal/ide/compiler.hpp;crystal/ide/project.hpp"
+)
+check_forbidden_include(
+    "src/workbench/toolchain_registry.cpp"
+    "crystal/ide/compiler.hpp;crystal/ide/project.hpp"
+)
+check_forbidden_include(
+    "src/workbench/compiler.cpp"
+    "crystal/ide/toolchain.hpp;crystal/ide/project.hpp"
+)
+check_forbidden_include(
+    "src/workbench/compiler_tasks.cpp"
+    "crystal/ide/toolchain.hpp;crystal/ide/project.hpp"
+)
+
+function(get_target_link_block target output)
+    string(REGEX MATCHALL "target_link_libraries\\(${target}[ \t\r\n]+[^)]*\\)" blocks "${cmake_text}")
+    if(blocks STREQUAL "")
+        message(FATAL_ERROR "Cannot inspect target_link_libraries for ${target}")
+    endif()
+    string(JOIN "\n" joined ${blocks})
+    set(${output} "${joined}" PARENT_SCOPE)
+endfunction()
+
+get_target_link_block(crystal_platform platform_links)
+get_target_link_block(crystal_compiler compiler_links)
+get_target_link_block(crystal_toolchain toolchain_links)
+get_target_link_block(crystal_project project_links)
+
+foreach(forbidden IN ITEMS crystal_compiler crystal_toolchain crystal_project)
+    if(platform_links MATCHES "${forbidden}")
+        message(FATAL_ERROR "crystal_platform depends upward on ${forbidden}")
+    endif()
+endforeach()
+foreach(forbidden IN ITEMS crystal_toolchain crystal_project)
+    if(compiler_links MATCHES "${forbidden}")
+        message(FATAL_ERROR "crystal_compiler depends upward on ${forbidden}")
+    endif()
+endforeach()
+foreach(forbidden IN ITEMS crystal_compiler crystal_project)
+    if(toolchain_links MATCHES "${forbidden}")
+        message(FATAL_ERROR "crystal_toolchain depends upward on ${forbidden}")
+    endif()
+endforeach()
+if(project_links MATCHES "crystal_workbench|crystal-cpp-ide|workbench-tests")
+    message(FATAL_ERROR "crystal_project depends on a composition or presentation target")
+endif()
+
+message(STATUS "Architecture dependency guard passed")

@@ -31,6 +31,8 @@ Crystal C++ IDE 是依据现有审查报告、PRD 和开发规则建立的 Windo
 - [G3-C 正确性与边界硬化验证](docs/verification/2026-12-23-crystal-g3c-hardening.md)
 - [ADR-0004 Unicode SourceMap](docs/adr/0004-source-map-unicode.md)
 - [ADR-0005（Proposed）Qt 与许可证](docs/adr/0005-qt-and-project-license-proposed.md)
+- [ADR-0006 模块化单体与依赖规则](docs/adr/0006-modular-monolith-and-dependency-rules.md)
+- [架构专家评审与演进记录](docs/reviews/2026-12-23-architecture-evolution-review.md)
 - [G4A 前置验证记录](docs/verification/2026-12-23-crystal-g4a-prerequisites.md)
 - [原始行为审查与系统架构](review-output/01-审查报告与系统架构.md)
 - [产品需求文档](review-output/02-产品需求文档PRD.md)

@@ -11,6 +11,7 @@
 | CR-PROJ-002 | `ProjectBuildService`、保守依赖签名 | 多单元、零编译增量、clean 回归 | verified-with-boundary |
 | CR-PROJ-003 | containment、reparse 检查、构建锁、JSON 限制 | 删除源、联接逃逸、锁冲突、限制测试 | verified |
 | CR-REL-001 | 静态 CLI、确定性链接、bootstrap、CI YAML | 两次 Release 哈希、清除开发 PATH | verified-local |
+| CR-ARCH-001 | CMake 分层目标、路径 platform、任务/注册表/模板拆分 | `tools/check-architecture.cmake`、CTest architecture | verified-stage |
 | CR-IDE-001 | 尚未实现 | G4B | planned |
 | CR-DBG-001 | 尚未实现 | G4B | planned |
 | CR-EDU-001 | 尚未实现 | G5 | planned |

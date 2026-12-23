@@ -1,0 +1,58 @@
+# ADR-0006：Crystal 模块化单体与依赖规则
+
+- 状态：Accepted
+- 日期：2026-12-23
+- 审查基线：Crystal C++ IDE 0.3.1，Git `31e31c2`
+
+## 决策
+
+Crystal 采用 Windows 优先的模块化单体与轻量 Ports & Adapters，不拆微服务，不引入全局事件总线、反射式依赖注入、动态插件 ABI 或立即切换 C++ Modules。
+
+当前物理目标：
+
+```text
+crystal_workbench (INTERFACE composition facade)
+├── crystal_project
+│   ├── crystal_compiler
+│   │   └── crystal_platform
+│   ├── crystal_toolchain
+│   │   └── crystal_platform
+│   └── crystal_platform
+├── crystal_toolchain
+├── crystal_compiler
+└── crystal_platform
+```
+
+依赖只能向下：
+
+- `crystal_platform` 不得依赖 compiler、toolchain、project、CLI 或测试。
+- `crystal_compiler` 不得依赖 toolchain 或 project。
+- `crystal_toolchain` 不得依赖 compiler 或 project。
+- `crystal_project` 不得依赖 composition facade、CLI 或测试。
+- CLI、未来 GUI 和测试通过明确的 composition target 装配具体实现。
+
+`tools/check-architecture.cmake` 通过 CTest `architecture` 执行源文件 include 和目标链接方向检查。`workbench_core` 单体目标不得恢复。
+
+## 本轮已落地
+
+- 单一 `workbench_core` 拆成 `crystal_platform`、`crystal_compiler`、`crystal_toolchain`、`crystal_project` 和 `crystal_workbench` interface。
+- `compiler.cpp` 拆出 `compiler_tasks.cpp`。
+- `toolchain.cpp` 拆出 `toolchain_registry.cpp`。
+- `project.cpp` 拆出 `project_templates.cpp`。
+- UTF-8/宽字符路径转换从 compiler/project/toolchain 重复实现提取为 platform 的 `path_codec`。
+- `nlohmann/json` 只作为 toolchain/project 目标的私有构建依赖。
+- `bcrypt` 只由 compiler adapter 私有链接；`kernel32` 和线程由 platform 暴露。
+
+## 后续阶段
+
+- **R1 平台收口**：抽出文件身份、原子替换、安全目录、重解析点、跨进程锁、随机临时目录和 Win32 进程实现；业务目标不得继续包含 `<windows.h>`。
+- **R2 文件拆分**：继续拆 project build/state/security、CLI commands 和 toolchain JSON store；目标主要实现文件控制在约 300—400 行。
+- **R3 应用层**：引入 `WorkbenchSession`、统一 `TaskScheduler/TaskHandle<T>/TaskEvent`、项目异步任务和 `std::stop_token`；新公共失败接口采用稳定 ErrorCode 或 `std::expected<T, Error>`。
+- **R4 表现层**：Qt GUI 只依赖 application contracts；GDB/MI 作为独立 debug adapter 复用进程端口。
+
+## 禁止事项
+
+- 不让 GUI 直接链接并调用 compiler/project JSON/Win32 实现。
+- 不把 GCC 参数、`.exe/.dll/.a` 规则长期留在项目层；后续通过 CompilerAdapter 的 Plan 返回。
+- 不为每个 helper 建接口；只在进程、文件系统/路径策略、仓库、编译器适配器、产物发布和源码映射等系统边界建立端口。
+- 不在同一次变更中同时改变 schema、CLI 文本或编译行为。

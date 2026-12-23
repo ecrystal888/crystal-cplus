@@ -11,31 +11,75 @@ find_package(Threads REQUIRED)
 
 option(CRYSTAL_ENABLE_WERROR "Treat project warnings as errors" ON)
 
-add_library(workbench_core STATIC
-    src/workbench/compiler.cpp
-    src/workbench/diagnostics.cpp
+function(crystal_public_library target)
+    target_compile_features(${target} PUBLIC cxx_std_23)
+    target_include_directories(${target}
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+            $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+    )
+endfunction()
+
+# Low-level platform adapter. No compiler/project/toolchain knowledge is allowed here.
+add_library(crystal_platform STATIC
+    src/workbench/path_codec.cpp
     src/workbench/process.cpp
-    src/workbench/project.cpp
+)
+crystal_public_library(crystal_platform)
+target_link_libraries(crystal_platform PUBLIC Threads::Threads)
+
+# External compiler adapter, diagnostics, single-file build/run, and async task facade.
+add_library(crystal_compiler STATIC
+    src/workbench/compiler.cpp
+    src/workbench/compiler_tasks.cpp
+    src/workbench/diagnostics.cpp
+)
+crystal_public_library(crystal_compiler)
+target_link_libraries(crystal_compiler PUBLIC crystal_platform)
+
+# Toolchain definitions, probing, and persistent registry.
+add_library(crystal_toolchain STATIC
     src/workbench/toolchain.cpp
+    src/workbench/toolchain_registry.cpp
+)
+crystal_public_library(crystal_toolchain)
+target_link_libraries(crystal_toolchain PUBLIC crystal_platform)
+target_include_directories(crystal_toolchain PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/third_party/nlohmann/single_include
 )
 
-target_compile_features(workbench_core PUBLIC cxx_std_23)
-target_include_directories(workbench_core
-    PUBLIC
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+# Project model and build orchestration. This is the highest current layer.
+add_library(crystal_project STATIC
+    src/workbench/project.cpp
+    src/workbench/project_templates.cpp
 )
-target_link_libraries(workbench_core PUBLIC Threads::Threads)
-target_include_directories(workbench_core PRIVATE
+crystal_public_library(crystal_project)
+target_link_libraries(crystal_project PUBLIC
+    crystal_compiler
+    crystal_toolchain
+    crystal_platform
+)
+target_include_directories(crystal_project PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/third_party/nlohmann/single_include
 )
 
 if(WIN32)
-    target_compile_definitions(workbench_core
+    target_compile_definitions(crystal_platform
         PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00
     )
-    target_link_libraries(workbench_core PUBLIC kernel32 bcrypt)
+    target_link_libraries(crystal_platform PUBLIC kernel32)
+    target_link_libraries(crystal_compiler PRIVATE bcrypt)
 endif()
+
+# Composition facade used by current CLI/tests. Future GUI must depend on application
+# services rather than receiving every concrete implementation transitively by default.
+add_library(crystal_workbench INTERFACE)
+target_link_libraries(crystal_workbench INTERFACE
+    crystal_project
+    crystal_toolchain
+    crystal_compiler
+    crystal_platform
+)
 
 function(crystal_configure_warnings target)
     if(MSVC)
@@ -56,10 +100,17 @@ function(crystal_configure_warnings target)
     endif()
 endfunction()
 
-crystal_configure_warnings(workbench_core)
+foreach(crystal_library IN ITEMS
+    crystal_platform
+    crystal_compiler
+    crystal_toolchain
+    crystal_project
+)
+    crystal_configure_warnings(${crystal_library})
+endforeach()
 
 add_executable(crystal-cpp-ide src/cli/main.cpp)
-target_link_libraries(crystal-cpp-ide PRIVATE workbench_core)
+target_link_libraries(crystal-cpp-ide PRIVATE crystal_workbench)
 target_compile_definitions(crystal-cpp-ide PRIVATE
     CRYSTAL_VERSION="${PROJECT_VERSION}"
 )
@@ -109,7 +160,7 @@ if(BUILD_TESTING)
         tests/test_tasks.cpp
         tests/test_toolchain.cpp
     )
-    target_link_libraries(workbench-tests PRIVATE workbench_core)
+    target_link_libraries(workbench-tests PRIVATE crystal_workbench)
     target_compile_definitions(workbench-tests PRIVATE
         CRYSTAL_TEST_CMAKE="${CMAKE_COMMAND}"
         CRYSTAL_TEST_CLI="$<TARGET_FILE:crystal-cpp-ide>"
@@ -135,4 +186,10 @@ if(BUILD_TESTING)
     foreach(test_name process toolchain diagnostics compiler cli task project)
         add_test(NAME ${test_name} COMMAND workbench-tests ${test_name})
     endforeach()
+    add_test(
+        NAME architecture
+        COMMAND ${CMAKE_COMMAND}
+            -DCRYSTAL_SOURCE_ROOT=${CMAKE_SOURCE_DIR}
+            -P ${CMAKE_SOURCE_DIR}/tools/check-architecture.cmake
+    )
 endif()

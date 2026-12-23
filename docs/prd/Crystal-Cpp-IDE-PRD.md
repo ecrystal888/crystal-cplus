@@ -42,6 +42,7 @@ Crystal C++ IDE 是面向 Windows 个人开发者、C/C++ 学习者和算法练�
 | CR-PROJ-002 | 项目构建图与增量 | verified-with-boundary | 多单元、EXE/GUI/静态库/DLL、保守依赖签名、安全 clean |
 | CR-PROJ-003 | 项目边界和并发保护 | verified | 联接/符号链接拒绝、跨进程锁、JSON 大小/深度限制 |
 | CR-REL-001 | 可复现、自包含构建 | verified | 两次 Release 哈希一致、无 MinGW DLL 依赖 |
+| CR-ARCH-001 | 模块化单体与可执行依赖边界 | verified-stage | CMake 分层目标与 architecture CTest 生效 |
 | CR-IDE-001 | 最小桌面工作台 | planned | 首次启动、文件/项目、后台任务、错误跳转 |
 | CR-DBG-001 | GDB/MI 源码级调试 | planned | 断点、栈帧、变量、继续/单步和安全停止 |
 | CR-EDU-001 | 问题集、代码理解与教学模板 | planned | 用例比较、超时、导航和模板实例化 |

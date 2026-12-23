@@ -1,0 +1,102 @@
+# Crystal C++ IDE 架构专家评审与演进记录
+
+- 评审基线：0.3.1 / Git `31e31c2`
+- 团队方向：系统架构、C++/Win32 平台、质量与研发治理
+
+## 1. 结论
+
+当前架构是合理的 Windows 优先模块化单体起点，不需要推倒重写。最合理演进是 **模块化单体 + Ports & Adapters**：先把边界变成可编译、可检查的静态库依赖，再收口平台、应用任务和表现层。
+
+不采用微服务、复杂事件总线、通用 DI 框架、动态插件 ABI 或当前立即切换 C++ Modules。
+
+## 2. 评审前问题
+
+- 单一 `workbench_core` 掩盖真实依赖，CMake 无法阻止反向引用。
+- `project.cpp`、`compiler.cpp`、`toolchain.cpp`、CLI 单文件职责混合。
+- UTF-8/宽字符转换、原子替换和 Win32 能力在多个文件重复。
+- 项目层直接硬编码 GCC 工具、选项和平台扩展名。
+- `BuildTask` 与 `CompileAndRunTask` 重复状态机；项目构建尚无异步任务/阶段事件。
+- 错误以文本为主，GUI 难以稳定分类；公共头暴露进程、线程和实现状态。
+- 测试统一链接单体，无法验证领域与平台边界。
+
+## 3. 本轮已完成的 R0/R2 部分
+
+- 建立 `crystal_platform → crystal_compiler/crystal_toolchain → crystal_project → composition` 单向目标图。
+- CLI/测试改为通过 `crystal_workbench` interface 装配，不再使用 `workbench_core`。
+- compiler 异步任务拆至 `compiler_tasks.cpp`。
+- toolchain 注册表拆至 `toolchain_registry.cpp`。
+- project 模板拆至 `project_templates.cpp`。
+- 重复路径编码提取至 platform 的 `path_codec.cpp`。
+- `nlohmann/json` 收窄为 toolchain/project 私有依赖。
+- 新增架构守卫 CTest，检查目标存在、include 方向和链接依赖方向。
+
+## 4. 当前目标图
+
+```mermaid
+flowchart TB
+    CLI[crystal-cpp-ide]
+    TEST[workbench-tests]
+    IF[crystal_workbench INTERFACE]
+    PROJECT[crystal_project]
+    COMPILER[crystal_compiler]
+    TOOLCHAIN[crystal_toolchain]
+    PLATFORM[crystal_platform]
+
+    CLI --> IF
+    TEST --> IF
+    IF --> PROJECT
+    IF --> COMPILER
+    IF --> TOOLCHAIN
+    IF --> PLATFORM
+    PROJECT --> COMPILER
+    PROJECT --> TOOLCHAIN
+    PROJECT --> PLATFORM
+    COMPILER --> PLATFORM
+    TOOLCHAIN --> PLATFORM
+```
+
+## 5. 后续演进
+
+### R1 平台适配层
+
+- 将进程 Win32 实现、文件身份、安全临时目录、原子替换、重解析点、项目锁集中到 platform/Win32 adapter。
+- 业务源码去除 `<windows.h>` 和直接 `CreateFile/CreateProcess/MoveFileEx`。
+- 提供可 fake 的 Process、Filesystem/PathPolicy、Clock 和 Repository 端口。
+
+### R2 文件与适配器
+
+- 拆 `project_build_service`、`build_state`、`project_workspace_guard`、`project_model`。
+- 拆 CLI toolchain/build/project command。
+- 引入 `CompilerAdapter`：项目层请求 CompilePlan/LinkPlan/ArchivePlan，GCC 细节只存在于 adapter。
+
+### R3 应用层与任务协议
+
+- `WorkbenchSession` 成为 CLI/GUI 共同入口，保存当前项目、工具链和任务快照。
+- `TaskScheduler` 驱动 `TaskHandle<T>`、`TaskEvent`、phase、进度、取消和错误。
+- 通用 `AsyncOperation<T>` 消除 BuildTask/CompileAndRunTask 重复；新增 ProjectBuildTask。
+- 新 API 使用稳定 ErrorCode/`std::expected<T, Error>`。
+
+### R4 GUI/Debug
+
+- GUI 只链接 application 与端口，经 composition root 注入基础设施。
+- GDB/MI 为独立 debug adapter，复用进程端口。
+- Qt 不进入 compiler/project/toolchain/platform。
+
+## 6. 架构验收
+
+- 当前全部行为测试与 architecture guard 通过。
+- 后续每个阶段保持 CMake 无环依赖和公共行为兼容。
+- 目标：业务源码不直接包含 `<windows.h>`，JSON 仅在持久化适配器，GCC 选项仅在 GCC adapter，Qt 仅在 GUI。
+
+## 7. 本轮验证结果
+
+- Debug CTest：8/8 通过（含 architecture guard）。
+- Release CTest：8/8 通过。
+- Release 两次清洁构建 SHA-256 均为 `1D4DAB403F1F68FF182996C51F275C199464896034CAF6D8A85A92452CCB61B0`。
+- `compiler.cpp` 由 839 行拆为 544 行实现与 279 行异步任务。
+- `toolchain.cpp` 拆为 312 行探测/输出与 363 行注册表。
+- `project.cpp` 由 1260 行降至约 1074 行，模板生成独立为 163 行。
+- 路径编码集中为 platform 的 66 行适配器。
+- 单一 `workbench_core` 已移除，架构守卫阻止恢复。
+
+本轮完成 R0 与部分 R2；R1 平台 Win32 收口、project build/state/CLI 继续拆分、R3 应用层统一任务仍是下一阶段。

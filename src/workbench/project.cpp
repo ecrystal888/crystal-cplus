@@ -1,6 +1,7 @@
 #include "crystal/ide/project.hpp"
 
 #include "crystal/ide/toolchain.hpp"
+#include "path_codec.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -22,62 +23,15 @@ namespace crystal::ide {
 namespace {
 
 using Json = nlohmann::json;
+using detail::is_ascii;
+using detail::path_from_utf8;
+using detail::path_utf8;
 
 std::string lowercase(std::string value) {
     std::transform(value.begin(), value.end(), value.begin(), [](unsigned char character) {
         return static_cast<char>(std::tolower(character));
     });
     return value;
-}
-
-std::string path_utf8(const std::filesystem::path& path) {
-#ifdef _WIN32
-    const std::wstring wide = path.wstring();
-    if (wide.empty()) {
-        return {};
-    }
-    const int required = WideCharToMultiByte(
-        CP_UTF8, WC_ERR_INVALID_CHARS, wide.data(), static_cast<int>(wide.size()),
-        nullptr, 0, nullptr, nullptr);
-    if (required <= 0) {
-        return {};
-    }
-    std::string result(static_cast<std::size_t>(required), '\0');
-    if (WideCharToMultiByte(
-            CP_UTF8, WC_ERR_INVALID_CHARS, wide.data(), static_cast<int>(wide.size()),
-            result.data(), required, nullptr, nullptr) == 0) {
-        return {};
-    }
-    return result;
-#else
-    return path.string();
-#endif
-}
-
-std::filesystem::path path_from_utf8(std::string_view value) {
-#ifdef _WIN32
-    const int required = MultiByteToWideChar(
-        CP_UTF8, MB_ERR_INVALID_CHARS, value.data(), static_cast<int>(value.size()),
-        nullptr, 0);
-    if (required <= 0) {
-        return {};
-    }
-    std::wstring wide(static_cast<std::size_t>(required), L'\0');
-    if (MultiByteToWideChar(
-            CP_UTF8, MB_ERR_INVALID_CHARS, value.data(), static_cast<int>(value.size()),
-            wide.data(), required) == 0) {
-        return {};
-    }
-    return std::filesystem::path(wide);
-#else
-    return std::filesystem::path(std::string(value));
-#endif
-}
-
-bool is_ascii(const std::filesystem::path& path) {
-    return std::all_of(path.native().begin(), path.native().end(), [](auto character) {
-        return static_cast<std::make_unsigned_t<decltype(character)>>(character) <= 0x7FU;
-    });
 }
 
 bool valid_identifier(const std::string& value) {
@@ -477,25 +431,6 @@ std::vector<ProjectTarget> parse_targets(
     return parsed;
 }
 
-bool write_generated_file(
-    const std::filesystem::path& path,
-    std::string_view contents,
-    std::string& error) {
-    std::error_code filesystem_error;
-    std::filesystem::create_directories(path.parent_path(), filesystem_error);
-    if (filesystem_error) {
-        error = "cannot create template directory: " + filesystem_error.message();
-        return false;
-    }
-    std::ofstream output(path, std::ios::binary | std::ios::trunc);
-    output << contents;
-    if (!output) {
-        error = "cannot write generated file: " + path_utf8(path);
-        return false;
-    }
-    return true;
-}
-
 long long source_timestamp(const std::filesystem::path& path, std::string& error) {
     std::error_code filesystem_error;
     const auto timestamp = std::filesystem::last_write_time(path, filesystem_error);
@@ -767,127 +702,6 @@ std::filesystem::path ProjectFile::resolve_project_path(
         return {};
     }
     return candidate;
-}
-
-ProjectCreationResult create_project_from_template(
-    const std::string& template_name,
-    const std::string& project_name,
-    const std::filesystem::path& root_directory) {
-    ProjectCreationResult result;
-    if (!valid_identifier(project_name)) {
-        result.error_message = "project name must contain letters, digits, '.', '-' or '_'";
-        return result;
-    }
-    std::error_code filesystem_error;
-    result.project_file = std::filesystem::absolute(root_directory, filesystem_error)
-                        / "project.crystal.json";
-    if (filesystem_error) {
-        result.error_message = "cannot resolve project directory: " + filesystem_error.message();
-        return result;
-    }
-    if (std::filesystem::exists(result.project_file)) {
-        result.error_message = "project file already exists";
-        return result;
-    }
-    std::filesystem::create_directories(result.project_file.parent_path(), filesystem_error);
-    if (filesystem_error) {
-        result.error_message = "cannot create project directory: " + filesystem_error.message();
-        return result;
-    }
-
-    ProjectFile project;
-    project.schema_version = 1;
-    project.name = project_name;
-    project.root = result.project_file.parent_path().lexically_normal();
-    const auto generate = [&result](const std::filesystem::path& path, std::string_view contents) {
-        return write_generated_file(path, contents, result.error_message);
-    };
-
-    const std::filesystem::path root = project.root;
-    if (template_name == "console-cpp") {
-        if (!generate(root / "include/greeting.hpp", "#pragma once\nconst char* greeting();\n")
-            || !generate(
-                root / "src/greeting.cpp",
-                "#include \"greeting.hpp\"\nconst char* greeting() { return \"Hello, Crystal!\"; }\n")
-            || !generate(
-                root / "src/main.cpp",
-                "#include <iostream>\n#include \"greeting.hpp\"\n"
-                "int main() { std::cout << greeting() << '\\n'; return 0; }\n")) {
-            return result;
-        }
-        project.targets.push_back(ProjectTarget{
-            .name = "app",
-            .type = ProjectTargetType::executable,
-            .source_files = {"src/greeting.cpp", "src/main.cpp"},
-            .include_directories = {"include"},
-        });
-        result.generated_files = {
-            root / "include/greeting.hpp", root / "src/greeting.cpp", root / "src/main.cpp"};
-    } else if (template_name == "console-c") {
-        if (!generate(
-                root / "src/main.c",
-                "#include <stdio.h>\nint main(void) { puts(\"Hello, Crystal C!\"); return 0; }\n")) {
-            return result;
-        }
-        project.targets.push_back(ProjectTarget{
-            .name = "app",
-            .type = ProjectTargetType::executable,
-            .source_files = {"src/main.c"},
-        });
-        result.generated_files = {root / "src/main.c"};
-    } else if (template_name == "gui-cpp") {
-        if (!generate(
-                root / "src/main.cpp",
-                "#include <windows.h>\n"
-                "int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {\n"
-                "    MessageBoxA(nullptr, \"Hello, Crystal!\", \"Crystal C++ IDE\", MB_OK);\n"
-                "    return 0;\n}\n")) {
-            return result;
-        }
-        project.targets.push_back(ProjectTarget{
-            .name = "app",
-            .type = ProjectTargetType::gui_executable,
-            .source_files = {"src/main.cpp"},
-        });
-        result.generated_files = {root / "src/main.cpp"};
-    } else if (template_name == "static-library") {
-        if (!generate(root / "include/mathlib.hpp", "#pragma once\nint add_values(int left, int right);\n")
-            || !generate(
-                root / "src/mathlib.cpp",
-                "#include \"mathlib.hpp\"\nint add_values(int left, int right) { return left + right; }\n")) {
-            return result;
-        }
-        project.targets.push_back(ProjectTarget{
-            .name = "mathlib",
-            .type = ProjectTargetType::static_library,
-            .source_files = {"src/mathlib.cpp"},
-            .include_directories = {"include"},
-        });
-        result.generated_files = {root / "include/mathlib.hpp", root / "src/mathlib.cpp"};
-    } else if (template_name == "shared-library") {
-        if (!generate(
-                root / "src/plugin.cpp",
-                "#define CRYSTAL_EXPORT __declspec(dllexport)\n"
-                "extern \"C\" CRYSTAL_EXPORT int crystal_add(int left, int right) { return left + right; }\n")) {
-            return result;
-        }
-        project.targets.push_back(ProjectTarget{
-            .name = "plugin",
-            .type = ProjectTargetType::shared_library,
-            .source_files = {"src/plugin.cpp"},
-        });
-        result.generated_files = {root / "src/plugin.cpp"};
-    } else {
-        result.error_message = "unknown project template: " + template_name;
-        return result;
-    }
-
-    if (!project.save_to_file(result.project_file, result.error_message)) {
-        return result;
-    }
-    result.generated_files.push_back(result.project_file);
-    result.success = true;
-    return result;
 }
 
 ProjectBuildResult ProjectBuildService::build(const ProjectBuildRequest& request) {
