@@ -7,26 +7,6 @@ namespace crystal::ide {
 WorkbenchSession::WorkbenchSession(std::filesystem::path toolchain_registry_path)
     : toolchain_registry_path_(std::move(toolchain_registry_path)) {}
 
-Result<ProjectFile> WorkbenchSession::open_project(std::filesystem::path project_file) {
-    ProjectFile project;
-    std::string error;
-    if (!project.load_from_file(project_file, error)) {
-        return std::unexpected(Error{
-            ErrorCode::project_invalid,
-            std::move(error),
-        });
-    }
-    {
-        const std::lock_guard lock(mutex_);
-        current_project_ = std::filesystem::absolute(project_file);
-    }
-    return project;
-}
-
-const std::optional<std::filesystem::path>& WorkbenchSession::current_project() const noexcept {
-    return current_project_;
-}
-
 TaskSubmission<BuildTask> WorkbenchSession::build_file(
     BuildRequest request,
     std::string label) {
@@ -43,29 +23,6 @@ TaskSubmission<RunTask> WorkbenchSession::run_program(
     RunRequest request,
     std::string label) {
     return scheduler_.schedule_run(std::move(request), std::move(label));
-}
-
-Result<TaskSubmission<ProjectBuildTask>> WorkbenchSession::build_current_project(
-    std::string toolchain_id,
-    BuildConfiguration configuration,
-    std::string label) {
-    std::optional<std::filesystem::path> project_file;
-    {
-        const std::lock_guard lock(mutex_);
-        project_file = current_project_;
-    }
-    if (!project_file) {
-        return std::unexpected(Error{
-            ErrorCode::not_found,
-            "no project is open",
-        });
-    }
-    ProjectBuildRequest request;
-    request.project_file = *project_file;
-    request.toolchain_registry = toolchain_registry_path_;
-    request.toolchain_id = std::move(toolchain_id);
-    request.configuration = configuration;
-    return scheduler_.schedule_project_build(std::move(request), std::move(label));
 }
 
 TaskScheduler& WorkbenchSession::tasks() noexcept {

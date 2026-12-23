@@ -127,3 +127,5 @@ R3 运行与注册表收口补充：新增 RunTask、TaskScheduler::schedule_run
 R2 工作区与任务拆补充：project_workspace 收口构建锁和安全清理，project_build_task 收口异步任务包装，project_build 由 498 行降至 397 行。增量缓存、头文件变更、超大状态恢复、清理与构建锁回归保持通过；Debug/Release 9/9，Release 两次清洁构建 SHA-256 均为 `49008DD64112B4B366FF81BCF442691B6F2CBDB7DFFD991471EDE6819A93ADD5`。
 
 R2 CompilerAdapter 补充：项目层编译参数和链接/归档已收口到 `crystal_compiler`；新增四类链接结果与参数计划测试，架构守卫阻止 GCC 选项和直接进程调用回到项目层。`project_build.cpp` 为 383 行，`compiler.cpp` 为 475 行。Debug/Release 9/9，Release 两次清洁构建 SHA-256 均为 `590881E0DD96B59A4FDD6EB41E81F8949C253FF7F88B798FD02229B74474786F`。
+
+R3 项目工作流收口补充：新增 WorkbenchSession 的项目创建/读取/清理/构建与工具链探测接口，项目构建超时参数可透传；CLI 已无直接领域服务或进程执行器调用。应用层拆为 session/projects/toolchains 三个实现文件。Debug/Release 9/9，Release 两次清洁构建 SHA-256 均为 `74B1D268B53F689DE2A8983EB28BC7B2245710F5D23F471DBDFEE3FDD7CD7318`。

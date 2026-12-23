@@ -135,12 +135,15 @@ RP_TEST("session") {
     RP_REQUIRE(restored_catalog.has_value());
     RP_REQUIRE_EQ(restored_catalog->default_toolchain_id, std::string("mingw"));
 
-    const auto created = crystal::ide::create_project_from_template(
-        "console-c",
-        "SessionProject",
-        root / "project");
-    RP_REQUIRE(created.success);
-    const auto opened = session.open_project(created.project_file);
+    const auto created = session.create_project(
+        "console-c", "SessionProject", root / "project");
+    RP_REQUIRE(created.has_value());
+    const std::filesystem::path project_file =
+        created->root / "project.crystal.json";
+    const auto inspected = session.inspect_project(project_file);
+    RP_REQUIRE(inspected.has_value());
+    RP_REQUIRE_EQ(inspected->name, std::string("SessionProject"));
+    const auto opened = session.open_project(project_file);
     RP_REQUIRE(opened.has_value());
     RP_REQUIRE_EQ(opened->name, std::string("SessionProject"));
 
@@ -176,6 +179,8 @@ RP_TEST("session") {
     RP_REQUIRE(snapshots[0].kind == TaskKind::project_build);
     RP_REQUIRE(snapshots[0].status == TaskStatus::succeeded);
     RP_REQUIRE_EQ(snapshots[0].label, std::string("session project build"));
+    RP_REQUIRE(session.clean_project(project_file).has_value());
+    RP_REQUIRE(!std::filesystem::exists(created->root / ".crystal-build"));
 
     TaskScheduler bounded(1);
     const std::filesystem::path slow_source = root / "slow.cpp";

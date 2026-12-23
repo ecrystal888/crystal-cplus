@@ -179,6 +179,7 @@ RP_TEST("cli") {
             "--toolchain-config", path_to_utf8(registry_path),
             "--toolchain", "cli-toolchain",
             "--config", "release",
+            "--timeout", "120000",
         },
         .timeout_milliseconds = 120U * 1000U,
     });

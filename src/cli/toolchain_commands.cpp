@@ -233,7 +233,13 @@ int command_toolchain(const std::vector<std::wstring>& arguments) {
         write_stderr("toolchain requires --root DIR\n");
         return 2;
     }
-    const auto info = crystal::ide::probe_toolchain(root);
+    WorkbenchSession session({});
+    const auto inspected = session.inspect_toolchain(root);
+    if (!inspected) {
+        write_stderr("toolchain: " + inspected.error().message + "\n");
+        return 1;
+    }
+    const auto& info = *inspected;
     if (json) {
         write_stdout(crystal::ide::toolchain_json(info));
     } else {

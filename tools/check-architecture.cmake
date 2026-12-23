@@ -75,6 +75,20 @@ foreach(project_file IN ITEMS
     )
 endforeach()
 
+foreach(cli_file IN ITEMS
+    src/cli/build_commands.cpp
+    src/cli/command_support.cpp
+    src/cli/commands.cpp
+    src/cli/main.cpp
+    src/cli/project_commands.cpp
+    src/cli/toolchain_commands.cpp
+)
+    check_forbidden_text(
+        "${cli_file}"
+        "ToolchainRegistry;ProjectBuildService;create_project_from_template;ProgramRunner;CompilerService;ProcessRunner;crystal::ide::probe_toolchain"
+    )
+endforeach()
+
 foreach(portable_file IN ITEMS
     src/workbench/diagnostics.cpp
     src/workbench/compiler.cpp
@@ -89,6 +103,7 @@ foreach(portable_file IN ITEMS
     src/workbench/project_state.cpp
     src/workbench/project_workspace.cpp
     src/workbench/workbench_session.cpp
+    src/workbench/workbench_projects.cpp
     src/workbench/workbench_toolchains.cpp
     src/cli/build_commands.cpp
     src/cli/command_support.cpp

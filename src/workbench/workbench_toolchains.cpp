@@ -46,6 +46,15 @@ Result<std::vector<ToolchainDefinition>> WorkbenchSession::reload_toolchains() {
     return std::move(catalog->toolchains);
 }
 
+Result<ToolchainInfo> WorkbenchSession::inspect_toolchain(
+    const std::filesystem::path& root) {
+    if (root.empty()) {
+        return std::unexpected(
+            registry_error(ErrorCode::invalid_argument, "toolchain root is required"));
+    }
+    return probe_toolchain(root);
+}
+
 Result<BuildRequest> WorkbenchSession::configure_file_build(
     BuildRequest request,
     std::string toolchain_id) {

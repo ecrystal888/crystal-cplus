@@ -12,8 +12,6 @@ namespace crystal::cli {
 
 using crystal::ide::BuildConfiguration;
 using crystal::ide::ProjectBuildRequest;
-using crystal::ide::ProjectBuildService;
-using crystal::ide::ProjectFile;
 using crystal::ide::WorkbenchSession;
 
 int command_project(const std::vector<std::wstring>& arguments) {
@@ -46,13 +44,15 @@ int command_project(const std::vector<std::wstring>& arguments) {
             write_stderr("project new requires --template, --name and --root\n");
             return 2;
         }
-        const auto created = crystal::ide::create_project_from_template(
+        WorkbenchSession session({});
+        const auto created = session.create_project(
             wide_to_utf8(template_name), wide_to_utf8(project_name), root);
-        if (!created.success) {
-            write_stderr("project new: " + created.error_message + "\n");
+        if (!created) {
+            write_stderr("project new: " + created.error().message + "\n");
             return 1;
         }
-        write_stdout(created.project_file.generic_string() + "\n");
+        write_stdout(
+            (created->root / "project.crystal.json").generic_string() + "\n");
         return 0;
     }
     if (arguments.size() < 2) {
@@ -61,13 +61,13 @@ int command_project(const std::vector<std::wstring>& arguments) {
     }
     const std::filesystem::path project_file(arguments[1]);
     if (operation == L"list") {
-        ProjectFile project;
-        std::string error;
-        if (!project.load_from_file(project_file, error)) {
-            write_stderr("project list: " + error + "\n");
+        WorkbenchSession session({});
+        const auto project = session.inspect_project(project_file);
+        if (!project) {
+            write_stderr("project list: " + project.error().message + "\n");
             return 1;
         }
-        for (const auto& target : project.targets) {
+        for (const auto& target : project->targets) {
             write_stdout(
                 target.name + " | " + crystal::ide::project_target_type_name(target.type)
                 + " | " + std::to_string(target.source_files.size()) + " units\n");
@@ -75,9 +75,10 @@ int command_project(const std::vector<std::wstring>& arguments) {
         return 0;
     }
     if (operation == L"clean") {
-        std::string error;
-        if (!ProjectBuildService::clean(project_file, error)) {
-            write_stderr("project clean: " + error + "\n");
+        WorkbenchSession session({});
+        const auto cleaned = session.clean_project(project_file);
+        if (!cleaned) {
+            write_stderr("project clean: " + cleaned.error().message + "\n");
             return 1;
         }
         return 0;
@@ -133,8 +134,7 @@ int command_project(const std::vector<std::wstring>& arguments) {
         write_stderr("project build: " + opened_project.error().message + "\n");
         return 1;
     }
-    const auto scheduled = session.tasks().schedule_project_build(
-        std::move(request), "project build");
+    const auto scheduled = session.build_project(std::move(request), "project build");
     static_cast<void>(session.tasks().wait(scheduled.id));
     const auto built_value = scheduled.task->result();
     if (!built_value) {

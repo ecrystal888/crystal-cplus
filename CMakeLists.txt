@@ -71,6 +71,7 @@ target_include_directories(crystal_project PRIVATE
 
 add_library(crystal_application STATIC
     src/workbench/task_scheduler.cpp
+    src/workbench/workbench_projects.cpp
     src/workbench/workbench_session.cpp
     src/workbench/workbench_toolchains.cpp
 )

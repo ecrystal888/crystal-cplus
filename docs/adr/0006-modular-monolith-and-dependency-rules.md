@@ -56,6 +56,7 @@ crystal_workbench (INTERFACE composition facade)
 - `project_state` 从项目构建实现中独立，集中管理头文件/源文件签名、时间戳扫描和构建状态持久化；`project_build` 只保留项目构建编排。
 - `project_workspace` 收口跨进程构建锁与安全清理，`project_build_task` 收口异步任务协议；`project_build` 已降至 383 行，只保留目标循环、增量判定、状态更新和事件编排。
 - CompilerAdapter 边界已建立：项目层通过 `target_compile_arguments` 和 `CompilerService::link` 请求编译/链接计划；`ar.exe`、静态/共享/GUI 链接参数、进程执行和 GCC 诊断解析都留在 `crystal_compiler`。
+- `WorkbenchSession` 已统一工具链与项目用例；展示层通过 Session 创建/读取/清理/构建项目并探测工具链，架构守卫禁止直接调用领域服务或进程执行器。
 - `RunTask` 加入统一任务协议；单程序运行和工具链注册表增删改、启停、默认选择、重探测、发现均通过 `WorkbenchSession`，展示层不再直接持有注册表或进程执行器。
 
 ## 后续阶段

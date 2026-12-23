@@ -2,7 +2,7 @@
 
 - Debug CTest：9/9 通过
 - Release CTest：9/9 通过
-- Release 两次清洁构建 SHA-256：`590881E0DD96B59A4FDD6EB41E81F8949C253FF7F88B798FD02229B74474786F`
+- Release 两次清洁构建 SHA-256：`74B1D268B53F689DE2A8983EB28BC7B2245710F5D23F471DBDFEE3FDD7CD7318`
 
 ## 新增应用层目标
 
@@ -23,6 +23,7 @@
 
 - 统一持有工具链注册表路径、当前项目路径和 TaskScheduler。
 - 提供工具链目录查询、增加、更新、移除、启停、默认选择、重探测和 PATH 发现入口，并在每次修改后原子保存注册表。
+- 提供工具链路径探测、项目创建、读取、打开、清理和后台构建入口；项目构建通过 Session 透传超时、取消与事件配置。
 - 提供工具链重载、项目打开、文件构建、编译运行、单程序运行和当前项目后台构建入口。
 - 提供 `configure_file_build`，把工具链默认选择、Debug/Release profile 和编译器路径解析从 CLI 移入应用层。
 - 无项目时返回稳定 `ErrorCode::not_found`。
@@ -42,12 +43,13 @@
 
 ## 验证
 
-- session 测试覆盖错误 expected、工具链重载与完整注册表变更、无法删除 bundled 工具链、无项目错误、项目打开、当前项目后台构建、任务 ID、状态快照和完成事件。
+- session 测试覆盖错误 expected、工具链重载与完整注册表变更、无法删除 bundled 工具链、项目创建/读取/打开/清理、无项目错误、当前项目后台构建、任务 ID、状态快照和完成事件。
 - task 测试覆盖 RunTask 成功输出、TaskScheduler 调度、任务类型快照以及运行中取消。
 - compiler 测试覆盖目标编译参数计划，以及 executable、GUI、static library、shared library 四类产物的适配器链接。
 - 全部旧 process/toolchain/compiler/CLI/task/project/architecture 测试保持通过。
 - CLI 的 build、compile-run 和 project build 已迁移到 WorkbenchSession/TaskScheduler；这些命令现在通过任务 ID 等待并读取结果。
 - CLI 的 run 已通过 WorkbenchSession/RunTask 调度，工具链注册表管理已全部通过 WorkbenchSession；外部文本、输出顺序和退出码保持兼容。
+- CLI 的 project new/list/clean/build 与 toolchain 路径探测已全部通过 WorkbenchSession；CLI 源码不再直接引用 registry、项目构建服务、模板生成器或进程执行器。
 - bounded=1 测试证明第一任务 running、第二任务 pending；取消后两者进入 cancelled。
 - fixed worker pool 下项目完成事件正确发布，覆盖 wait 抢跑启动竞争。
 - session 测试观察到项目 preparing、compiling、linking、saving_state、target running 和 terminal completed 阶段事件。
@@ -55,7 +57,7 @@
 
 ## 当前边界
 
-- 工具链路径探测和 project new/list/clean 仍直接调用领域服务；项目构建调度已有 Session 入口，但 CLI 仍组装 ProjectBuildRequest 后调用调度器。
+- `create_project` 与 `clean_project` 的旧领域 bool/error_message 结果目前统一映射为 `project_invalid`，细分 IO、锁冲突和路径逃逸需要后续把旧服务迁到 `std::expected<T, Error>`。
 - 固定 worker pool 已替代每任务 worker+monitor 结构；scheduler 销毁时取消活动/等待任务并停止 worker。
 - 项目事件已包含 target、unit、cached/compiled、link、state saved 和 target completed 信息；单文件构建阶段仍较粗。
 - project.cpp 已拆为 `project_json` 121 行、`project_model` 233 行、`project_templates` 163 行、`project_state` 192 行、`project_workspace` 40 行、`project_build_task` 69 行、`project_build` 397 行；公共 project.hpp 保持兼容。
@@ -63,3 +65,4 @@
 - 旧结果 DTO 仍以字符串错误为主，新 API 已提供稳定 ErrorCode，后续逐步迁移。
 - `project_build.cpp` 已不再包含 GCC 工具/选项或直接进程调用，只保留目标循环、增量判定、状态更新和事件编排；当前 383 行。
 - CLI 已拆为 dispatcher、command support、toolchain、build/run、project 五个实现文件；最大文件 `build_commands.cpp` 318 行，单一 `commands.cpp` 从 828 行降至 28 行。
+- `crystal_application` 按用例拆为 `workbench_session.cpp` 55 行、`workbench_projects.cpp` 106 行和 `workbench_toolchains.cpp` 315 行。

@@ -51,7 +51,16 @@ public:
     [[nodiscard]] Status reprobe_toolchain(const std::string& id);
     [[nodiscard]] Result<std::size_t> discover_toolchains(
         std::span<const std::filesystem::path> search_paths);
+    [[nodiscard]] Result<ToolchainInfo> inspect_toolchain(
+        const std::filesystem::path& root);
+    [[nodiscard]] Result<ProjectFile> create_project(
+        std::string template_name,
+        std::string project_name,
+        std::filesystem::path root);
+    [[nodiscard]] Result<ProjectFile> inspect_project(
+        std::filesystem::path project_file);
     [[nodiscard]] Result<ProjectFile> open_project(std::filesystem::path project_file);
+    [[nodiscard]] Status clean_project(std::filesystem::path project_file);
     [[nodiscard]] const std::optional<std::filesystem::path>& current_project() const noexcept;
     [[nodiscard]] Result<BuildRequest> configure_file_build(
         BuildRequest request,
@@ -66,6 +75,9 @@ public:
     [[nodiscard]] TaskSubmission<RunTask> run_program(
         RunRequest request,
         std::string label = "run");
+    [[nodiscard]] TaskSubmission<ProjectBuildTask> build_project(
+        ProjectBuildRequest request,
+        std::string label = "project build");
     [[nodiscard]] Result<TaskSubmission<ProjectBuildTask>> build_current_project(
         std::string toolchain_id = {},
         BuildConfiguration configuration = BuildConfiguration::release,
