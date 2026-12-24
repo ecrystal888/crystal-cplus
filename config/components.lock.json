@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "checkedAt": "2026-12-24T08:55:42Z",
-  "checkedAgainstCommit": "9723ca4",
+  "checkedAt": "2026-12-24T13:29:32Z",
+  "checkedAgainstCommit": "0036ec5",
   "workingTreeDirty": false,
   "policy": "latest-official-release",
   "components": [
