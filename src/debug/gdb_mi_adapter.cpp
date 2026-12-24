@@ -1,16 +1,15 @@
 #include "crystal/ide/gdb_debug_runtime.hpp"
 
+#include "../workbench/platform_adapter.hpp"
 #include "gdb_mi_parser.hpp"
 #include "crystal/ide/process.hpp"
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <charconv>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <deque>
 #include <filesystem>
 #include <fstream>
@@ -56,12 +55,6 @@ std::string path_for_gdb(const std::filesystem::path& path) {
     std::string value = path_to_utf8(path);
     std::replace(value.begin(), value.end(), '\\', '/');
     return value;
-}
-
-bool is_ascii(std::string_view value) noexcept {
-    return std::all_of(value.begin(), value.end(), [](char character) {
-        return static_cast<unsigned char>(character) < 0x80U;
-    });
 }
 
 std::optional<std::uint64_t> parse_unsigned(std::string_view text, int base = 10) {
@@ -668,153 +661,115 @@ private:
     [[nodiscard]] Status stage_executable(
         const DebugLaunchCommand& command) {
         std::error_code error;
-        std::vector<std::filesystem::path> staging_roots;
-        const auto add_staging_root = [&](std::filesystem::path candidate) {
-            if (candidate.empty() || !candidate.is_absolute()
-                || !is_ascii(path_to_utf8(candidate))) {
-                return;
-            }
-            std::error_code root_error;
-            if (std::filesystem::is_directory(candidate, root_error)
-                && !root_error
-                && !std::filesystem::is_symlink(candidate, root_error)
-                && !root_error) {
-                staging_roots.push_back(std::move(candidate));
-            }
-        };
-        add_staging_root(std::filesystem::temp_directory_path(error));
-        if (const char* public_path = std::getenv("PUBLIC"); public_path != nullptr) {
-            add_staging_root(std::filesystem::path(public_path));
-        }
-        if (const char* program_data = std::getenv("ProgramData");
-            program_data != nullptr) {
-            add_staging_root(std::filesystem::path(program_data));
-        }
-        if (staging_roots.empty()) {
+        std::string staging_error;
+        const std::filesystem::path candidate =
+            platform::create_private_temporary_directory(
+                "crystal-gdb-stage-", staging_error);
+        if (candidate.empty()) {
             return std::unexpected(Error{
-                ErrorCode::unsupported,
-                "GDB staging requires a writable ASCII root",
+                ErrorCode::io_error,
+                staging_error.empty()
+                    ? "cannot create private GDB staging directory"
+                    : std::move(staging_error),
             });
         }
-        static std::atomic<std::uint64_t> staging_counter{0};
-        for (const std::filesystem::path& staging_root : staging_roots) {
-            for (int attempt = 0; attempt < 32; ++attempt) {
-                const auto stamp = static_cast<std::uint64_t>(
-                    std::chrono::steady_clock::now().time_since_epoch().count());
-                const std::uint64_t nonce = staging_counter.fetch_add(1);
-                const std::filesystem::path candidate = staging_root
-                    / ("crystal-gdb-stage-" + std::to_string(stamp) + "-"
-                       + std::to_string(nonce));
-                error.clear();
-                if (!std::filesystem::create_directory(candidate, error)) {
-                    if (error && error != std::errc::file_exists) {
-                        continue;
-                    }
-                    continue;
-                }
-                const std::filesystem::path staged = candidate / "program.exe";
-                std::string copy_error;
-                const BoundedCopyResult executable_copy = copy_file_bounded(
-                    command.executable,
-                    staged,
-                    max_staged_executable_bytes,
-                    copy_error);
-                if (executable_copy != BoundedCopyResult::success) {
-                    std::error_code ignored;
-                    std::filesystem::remove_all(candidate, ignored);
-                    return std::unexpected(Error{
-                        executable_copy == BoundedCopyResult::too_large
-                            ? ErrorCode::invalid_argument
-                            : ErrorCode::io_error,
-                        executable_copy == BoundedCopyResult::too_large
-                            ? "debug executable exceeds the 512 MiB limit"
-                            : "cannot stage debug executable: " + copy_error,
-                    });
-                }
-                std::uintmax_t runtime_bytes = 0;
-                std::map<std::filesystem::path, std::filesystem::path> staged_files;
-                for (const std::filesystem::path& runtime_file : command.runtime_files) {
-                    const std::filesystem::path name = runtime_file.filename();
-                    if (name.empty() || name == "program.exe"
-                        || name == "standard-input.txt" || staged_files.contains(name)) {
-                        std::error_code ignored;
-                        std::filesystem::remove_all(candidate, ignored);
-                        return std::unexpected(Error{
-                            ErrorCode::invalid_argument,
-                            "debug runtime files must have unique, non-reserved names",
-                        });
-                    }
-                    if (!runtime_file.is_absolute()
-                        || !std::filesystem::is_regular_file(runtime_file, error)
-                        || std::filesystem::is_symlink(runtime_file, error)) {
-                        std::error_code ignored;
-                        std::filesystem::remove_all(candidate, ignored);
-                        return std::unexpected(Error{
-                            ErrorCode::invalid_argument,
-                            "debug runtime file must be an existing absolute regular file",
-                        });
-                    }
-                    const std::uintmax_t size =
-                        std::filesystem::file_size(runtime_file, error);
-                    if (error || size > max_runtime_files_bytes - runtime_bytes) {
-                        std::error_code ignored;
-                        std::filesystem::remove_all(candidate, ignored);
-                        return std::unexpected(Error{
-                            ErrorCode::invalid_argument,
-                            "debug runtime files exceed the 256 MiB limit",
-                        });
-                    }
-                    const std::filesystem::path destination = candidate / name;
-                    copy_error.clear();
-                    const std::uintmax_t runtime_limit =
-                        max_runtime_files_bytes - runtime_bytes;
-                    std::uintmax_t copied_runtime_bytes = 0;
-                    const BoundedCopyResult runtime_copy = copy_file_bounded(
-                        runtime_file,
-                        destination,
-                        runtime_limit,
-                        copy_error,
-                        &copied_runtime_bytes);
-                    if (runtime_copy != BoundedCopyResult::success) {
-                        std::error_code ignored;
-                        std::filesystem::remove_all(candidate, ignored);
-                        return std::unexpected(Error{
-                            runtime_copy == BoundedCopyResult::too_large
-                                ? ErrorCode::invalid_argument
-                                : ErrorCode::io_error,
-                            runtime_copy == BoundedCopyResult::too_large
-                                ? "debug runtime files exceed the 256 MiB limit"
-                                : "cannot stage debug runtime file: " + copy_error,
-                        });
-                    }
-                    runtime_bytes += copied_runtime_bytes;
-                    staged_files.emplace(name, std::move(destination));
-                }
-                const std::filesystem::path staged_input =
-                    candidate / "standard-input.txt";
-                std::ofstream input(staged_input, std::ios::binary | std::ios::trunc);
-                input.write(
-                    command.standard_input.data(),
-                    static_cast<std::streamsize>(command.standard_input.size()));
-                input.close();
-                if (!input) {
-                    std::error_code ignored;
-                    std::filesystem::remove_all(candidate, ignored);
-                    return std::unexpected(Error{
-                        ErrorCode::io_error,
-                        "cannot stage debug standard input",
-                    });
-                }
-                staging_root_ = candidate;
-                staged_executable_ = staged;
-                staged_standard_input_ = staged_input;
-                return {};
-            }
+        const std::filesystem::path staged = candidate / "program.exe";
+        std::string copy_error;
+        const BoundedCopyResult executable_copy = copy_file_bounded(
+            command.executable,
+            staged,
+            max_staged_executable_bytes,
+            copy_error);
+        if (executable_copy != BoundedCopyResult::success) {
+            std::error_code ignored;
+            std::filesystem::remove_all(candidate, ignored);
+            return std::unexpected(Error{
+                executable_copy == BoundedCopyResult::too_large
+                    ? ErrorCode::invalid_argument
+                    : ErrorCode::io_error,
+                executable_copy == BoundedCopyResult::too_large
+                    ? "debug executable exceeds the 512 MiB limit"
+                    : "cannot stage debug executable: " + copy_error,
+            });
         }
-        return std::unexpected(Error{
-            ErrorCode::conflict,
-            "cannot create a unique GDB staging directory",
-        });
+        std::uintmax_t runtime_bytes = 0;
+        std::map<std::filesystem::path, std::filesystem::path> staged_files;
+        for (const std::filesystem::path& runtime_file : command.runtime_files) {
+            const std::filesystem::path name = runtime_file.filename();
+            if (name.empty() || name == "program.exe"
+                || name == "standard-input.txt" || staged_files.contains(name)) {
+                std::error_code ignored;
+                std::filesystem::remove_all(candidate, ignored);
+                return std::unexpected(Error{
+                    ErrorCode::invalid_argument,
+                    "debug runtime files must have unique, non-reserved names",
+                });
+            }
+            if (!runtime_file.is_absolute()
+                || !std::filesystem::is_regular_file(runtime_file, error)
+                || std::filesystem::is_symlink(runtime_file, error)) {
+                std::error_code ignored;
+                std::filesystem::remove_all(candidate, ignored);
+                return std::unexpected(Error{
+                    ErrorCode::invalid_argument,
+                    "debug runtime file must be an existing absolute regular file",
+                });
+            }
+            const std::uintmax_t size =
+                std::filesystem::file_size(runtime_file, error);
+            if (error || size > max_runtime_files_bytes - runtime_bytes) {
+                std::error_code ignored;
+                std::filesystem::remove_all(candidate, ignored);
+                return std::unexpected(Error{
+                    ErrorCode::invalid_argument,
+                    "debug runtime files exceed the 256 MiB limit",
+                });
+            }
+            const std::filesystem::path destination = candidate / name;
+            copy_error.clear();
+            const std::uintmax_t runtime_limit =
+                max_runtime_files_bytes - runtime_bytes;
+            std::uintmax_t copied_runtime_bytes = 0;
+            const BoundedCopyResult runtime_copy = copy_file_bounded(
+                runtime_file,
+                destination,
+                runtime_limit,
+                copy_error,
+                &copied_runtime_bytes);
+            if (runtime_copy != BoundedCopyResult::success) {
+                std::error_code ignored;
+                std::filesystem::remove_all(candidate, ignored);
+                return std::unexpected(Error{
+                    runtime_copy == BoundedCopyResult::too_large
+                        ? ErrorCode::invalid_argument
+                        : ErrorCode::io_error,
+                    runtime_copy == BoundedCopyResult::too_large
+                        ? "debug runtime files exceed the 256 MiB limit"
+                        : "cannot stage debug runtime file: " + copy_error,
+                });
+            }
+            runtime_bytes += copied_runtime_bytes;
+            staged_files.emplace(name, std::move(destination));
+        }
+        const std::filesystem::path staged_input =
+            candidate / "standard-input.txt";
+        std::ofstream input(staged_input, std::ios::binary | std::ios::trunc);
+        input.write(
+            command.standard_input.data(),
+            static_cast<std::streamsize>(command.standard_input.size()));
+        input.close();
+        if (!input) {
+            std::error_code ignored;
+            std::filesystem::remove_all(candidate, ignored);
+            return std::unexpected(Error{
+                ErrorCode::io_error,
+                "cannot stage debug standard input",
+            });
+        }
+        staging_root_ = candidate;
+        staged_executable_ = staged;
+        staged_standard_input_ = staged_input;
+        return {};
     }
 
     void cleanup_staging() noexcept {

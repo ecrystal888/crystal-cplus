@@ -3,6 +3,7 @@
 #include "crystal/ide/process.hpp"
 #include "../src/workbench/platform_adapter.hpp"
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <filesystem>
@@ -15,6 +16,7 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#include <aclapi.h>
 #endif
 
 using crystal::ide::ProcessRequest;
@@ -33,6 +35,132 @@ std::string path_utf8(const std::filesystem::path& path) {
     const std::u8string value = path.u8string();
     return std::string(value.begin(), value.end());
 }
+
+#ifdef _WIN32
+class ScopedEnvironmentVariable final {
+public:
+    explicit ScopedEnvironmentVariable(const wchar_t* name) : name_(name) {
+        const DWORD required = GetEnvironmentVariableW(name, nullptr, 0);
+        if (required == 0 && GetLastError() == ERROR_ENVVAR_NOT_FOUND) {
+            return;
+        }
+        existed_ = true;
+        value_.resize(required);
+        const DWORD length = GetEnvironmentVariableW(
+            name, value_.data(), static_cast<DWORD>(value_.size()));
+        if (length == 0) {
+            existed_ = false;
+            value_.clear();
+        } else {
+            value_.resize(length);
+        }
+    }
+
+    ScopedEnvironmentVariable(const ScopedEnvironmentVariable&) = delete;
+    ScopedEnvironmentVariable& operator=(const ScopedEnvironmentVariable&) = delete;
+
+    ~ScopedEnvironmentVariable() {
+        static_cast<void>(SetEnvironmentVariableW(
+            name_.c_str(), existed_ ? value_.c_str() : nullptr));
+    }
+
+private:
+    std::wstring name_;
+    std::wstring value_;
+    bool existed_{false};
+};
+
+bool private_directory_acl_is_protected(
+    const std::filesystem::path& path,
+    std::string& error) {
+    PSECURITY_DESCRIPTOR descriptor = nullptr;
+    PACL dacl = nullptr;
+    PSID owner = nullptr;
+    PSID group = nullptr;
+    const DWORD lookup = GetNamedSecurityInfoW(
+        path.c_str(),
+        SE_FILE_OBJECT,
+        DACL_SECURITY_INFORMATION,
+        &owner,
+        &group,
+        &dacl,
+        nullptr,
+        &descriptor);
+    if (lookup != ERROR_SUCCESS) {
+        error = "GetNamedSecurityInfoW failed";
+        return false;
+    }
+    struct SecurityDescriptorGuard {
+        PSECURITY_DESCRIPTOR value;
+        ~SecurityDescriptorGuard() {
+            if (value != nullptr) {
+                static_cast<void>(LocalFree(value));
+            }
+        }
+    } guard{descriptor};
+
+    SECURITY_DESCRIPTOR_CONTROL control = 0;
+    DWORD revision = 0;
+    if (GetSecurityDescriptorControl(descriptor, &control, &revision) == 0
+        || (control & SE_DACL_PROTECTED) == 0) {
+        error = "temporary directory DACL is not protected";
+        return false;
+    }
+    BOOL present = FALSE;
+    BOOL defaulted = FALSE;
+    if (GetSecurityDescriptorDacl(
+            descriptor, &present, &dacl, &defaulted)
+            == 0
+        || !present || dacl == nullptr) {
+        error = "temporary directory has no explicit DACL";
+        return false;
+    }
+    if (dacl->AceCount != 3U) {
+        error = "temporary directory DACL has unexpected ACE count";
+        return false;
+    }
+
+    std::array<unsigned char, SECURITY_MAX_SID_SIZE> everyone_buffer{};
+    std::array<unsigned char, SECURITY_MAX_SID_SIZE> users_buffer{};
+    DWORD everyone_size = static_cast<DWORD>(everyone_buffer.size());
+    DWORD users_size = static_cast<DWORD>(users_buffer.size());
+    if (CreateWellKnownSid(
+            WinWorldSid, nullptr, everyone_buffer.data(), &everyone_size)
+            == 0
+        || CreateWellKnownSid(
+               WinBuiltinUsersSid,
+               nullptr,
+               users_buffer.data(),
+               &users_size)
+            == 0) {
+        error = "cannot construct well-known SIDs";
+        return false;
+    }
+    const auto everyone =
+        reinterpret_cast<PSID>(everyone_buffer.data());
+    const auto users = reinterpret_cast<PSID>(users_buffer.data());
+    for (DWORD index = 0; index < dacl->AceCount; ++index) {
+        void* raw_ace = nullptr;
+        if (GetAce(dacl, index, &raw_ace) == 0 || raw_ace == nullptr) {
+            error = "cannot inspect temporary directory DACL";
+            return false;
+        }
+        const auto* header = static_cast<const ACE_HEADER*>(raw_ace);
+        if (header->AceType != ACCESS_ALLOWED_ACE_TYPE) {
+            continue;
+        }
+        const auto* ace =
+            static_cast<const ACCESS_ALLOWED_ACE*>(raw_ace);
+        const auto sid = reinterpret_cast<PSID>(
+            const_cast<DWORD*>(&ace->SidStart));
+        if (EqualSid(sid, everyone) != 0 || EqualSid(sid, users) != 0) {
+            error = "temporary directory grants access to Everyone or Users";
+            return false;
+        }
+    }
+    return true;
+}
+#endif
 
 }  // namespace
 
@@ -134,6 +262,31 @@ RP_TEST("process") {
     RP_REQUIRE_EQ(interactive_output, std::string("interactive process\n"));
     RP_REQUIRE(interactive.terminate().has_value());
 #ifdef _WIN32
+    const auto acl_stamp =
+        std::chrono::steady_clock::now().time_since_epoch().count();
+    const std::filesystem::path acl_root =
+        std::filesystem::temp_directory_path()
+        / (L"crystal ACL 中文 " + std::to_wstring(acl_stamp));
+    std::filesystem::create_directories(acl_root);
+    std::filesystem::path private_acl_directory;
+    {
+        const ScopedEnvironmentVariable original_temp(L"TEMP");
+        const ScopedEnvironmentVariable original_tmp(L"TMP");
+        RP_REQUIRE(SetEnvironmentVariableW(L"TEMP", acl_root.c_str()) != 0);
+        RP_REQUIRE(SetEnvironmentVariableW(L"TMP", acl_root.c_str()) != 0);
+        std::string acl_error;
+        private_acl_directory =
+            crystal::ide::platform::create_private_temporary_directory(
+                "crystal-acl-test-", acl_error);
+        RP_REQUIRE(!private_acl_directory.empty());
+        std::string acl_verification_error;
+        RP_REQUIRE(private_directory_acl_is_protected(
+            private_acl_directory, acl_verification_error));
+    }
+    std::error_code acl_cleanup_error;
+    std::filesystem::remove_all(private_acl_directory, acl_cleanup_error);
+    std::filesystem::remove_all(acl_root, acl_cleanup_error);
+
     const auto environment_process = ProcessRunner::run(ProcessRequest{
         .executable = std::filesystem::path(L"C:\\Windows\\System32\\cmd.exe"),
         .arguments = {"/d", "/s", "/c", "set"},

@@ -2,13 +2,16 @@
 
 #include <algorithm>
 #include <array>
-#include <cstdlib>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #ifdef _WIN32
 #include <windows.h>
 #include <bcrypt.h>
+#include <knownfolders.h>
+#include <shlobj.h>
+#include <sddl.h>
 #endif
 
 namespace crystal::ide::platform {
@@ -48,14 +51,61 @@ void add_temporary_root(
     }
 }
 
-void add_environment_root(
+#ifdef _WIN32
+void add_short_temporary_root(
     std::vector<std::filesystem::path>& roots,
-    const char* name) {
-    const char* value = std::getenv(name);
-    if (value != nullptr && value[0] != '\0') {
-        add_temporary_root(roots, std::filesystem::path(value));
+    const std::filesystem::path& preferred) {
+    const DWORD required = GetShortPathNameW(preferred.c_str(), nullptr, 0);
+    if (required == 0) {
+        return;
     }
+    std::wstring shortened(required, L'\0');
+    const DWORD length = GetShortPathNameW(
+        preferred.c_str(), shortened.data(), required);
+    if (length == 0 || length >= required) {
+        return;
+    }
+    shortened.resize(length);
+    add_temporary_root(
+        roots, std::filesystem::path(std::move(shortened)));
 }
+
+std::filesystem::path known_program_data_root() {
+    PWSTR value = nullptr;
+    const HRESULT result = SHGetKnownFolderPath(
+        FOLDERID_ProgramData, KF_FLAG_DEFAULT, nullptr, &value);
+    if (FAILED(result) || value == nullptr) {
+        return {};
+    }
+    std::filesystem::path path(value);
+    CoTaskMemFree(value);
+    return path;
+}
+
+bool create_private_directory_security_attributes(
+    SECURITY_ATTRIBUTES& attributes,
+    PSECURITY_DESCRIPTOR& descriptor,
+    std::string& error) {
+    static constexpr wchar_t private_dacl[] =
+        L"D:P(A;OICI;FA;;;OW)(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
+    descriptor = nullptr;
+    if (ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            private_dacl, SDDL_REVISION_1, &descriptor, nullptr)
+        == 0) {
+        error = "cannot construct private temporary directory security descriptor: "
+              + std::error_code(
+                    static_cast<int>(GetLastError()), std::system_category())
+                    .message();
+        return false;
+    }
+    attributes = SECURITY_ATTRIBUTES{
+        .nLength = sizeof(SECURITY_ATTRIBUTES),
+        .lpSecurityDescriptor = descriptor,
+        .bInheritHandle = FALSE,
+    };
+    return true;
+}
+#endif
 
 }  // namespace
 
@@ -121,13 +171,38 @@ std::filesystem::path create_private_temporary_directory(
         std::filesystem::temp_directory_path(filesystem_error);
     if (!filesystem_error) {
         add_temporary_root(roots, preferred);
+#ifdef _WIN32
+        if (!is_ascii_path(preferred)) {
+            add_short_temporary_root(roots, preferred);
+        }
+#endif
     }
-    add_environment_root(roots, "PUBLIC");
-    add_environment_root(roots, "ProgramData");
+#ifdef _WIN32
+    if (roots.empty()) {
+        add_temporary_root(roots, known_program_data_root());
+    }
+#endif
     if (roots.empty()) {
         error = "cannot locate a writable ASCII temporary directory";
         return {};
     }
+
+#ifdef _WIN32
+    SECURITY_ATTRIBUTES private_attributes{};
+    PSECURITY_DESCRIPTOR security_descriptor = nullptr;
+    if (!create_private_directory_security_attributes(
+            private_attributes, security_descriptor, error)) {
+        return {};
+    }
+    struct SecurityDescriptorGuard {
+        PSECURITY_DESCRIPTOR value;
+        ~SecurityDescriptorGuard() {
+            if (value != nullptr) {
+                static_cast<void>(LocalFree(value));
+            }
+        }
+    } descriptor_guard{security_descriptor};
+#endif
 
     for (const std::filesystem::path& root : roots) {
         for (int attempt = 0; attempt < 32; ++attempt) {
@@ -139,7 +214,9 @@ std::filesystem::path create_private_temporary_directory(
             const std::filesystem::path candidate =
                 root / (std::string(prefix) + nonce);
 #ifdef _WIN32
-            if (CreateDirectoryW(candidate.c_str(), nullptr) == 0) {
+            if (CreateDirectoryW(
+                    candidate.c_str(), &private_attributes)
+                == 0) {
                 const DWORD create_error = GetLastError();
                 if (create_error == ERROR_ALREADY_EXISTS) {
                     continue;

@@ -129,7 +129,12 @@ if(WIN32)
         PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00
     )
     target_link_libraries(crystal_platform PUBLIC kernel32)
-    target_link_libraries(crystal_platform PRIVATE bcrypt)
+    target_link_libraries(crystal_platform PRIVATE
+        advapi32
+        bcrypt
+        ole32
+        shell32
+    )
 endif()
 
 # Composition facade used by current CLI/tests. Future GUI widgets depend on
