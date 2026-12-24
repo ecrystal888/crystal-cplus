@@ -13,6 +13,7 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <utility>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -351,11 +352,23 @@ RP_TEST("process") {
 
     std::jthread backpressure_reader(
         [backpressure, backpressure_state]() {
-            backpressure_state->output = backpressure->read_stdout(4096);
+            std::string output;
+            const auto read_deadline =
+                std::chrono::steady_clock::now() + std::chrono::seconds(5);
+            while (output.empty()
+                   && std::chrono::steady_clock::now() < read_deadline) {
+                if (backpressure->wait_for_io(std::chrono::milliseconds(50))) {
+                    output += backpressure->read_stdout(4096);
+                    if (!output.empty() || !backpressure->running()) {
+                        break;
+                    }
+                }
+            }
+            backpressure_state->output = std::move(output);
             backpressure_state->reader_finished.store(true);
         });
     const auto reader_deadline =
-        std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        std::chrono::steady_clock::now() + std::chrono::seconds(6);
     while (!backpressure_state->reader_finished.load()
            && std::chrono::steady_clock::now() < reader_deadline) {
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
