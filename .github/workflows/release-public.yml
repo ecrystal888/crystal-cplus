@@ -19,9 +19,6 @@ jobs:
     runs-on: windows-2025
     environment: public-release
     timeout-minutes: 60
-    env:
-      CRYSTAL_ENV_ROOT: ${{ runner.temp }}\crystal-environment
-      CRYSTAL_DOWNLOAD_ROOT: ${{ runner.temp }}\crystal-downloads
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -46,7 +43,12 @@ jobs:
 
       - name: Bootstrap locked toolchain
         shell: powershell
-        run: ./tools/bootstrap-environment.ps1 -InstallRoot $env:CRYSTAL_ENV_ROOT -DownloadRoot $env:CRYSTAL_DOWNLOAD_ROOT
+        run: |
+          $env:CRYSTAL_ENV_ROOT = "$env:RUNNER_TEMP\crystal-environment"
+          $env:CRYSTAL_DOWNLOAD_ROOT = "$env:RUNNER_TEMP\crystal-downloads"
+          "CRYSTAL_ENV_ROOT=$env:CRYSTAL_ENV_ROOT" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "CRYSTAL_DOWNLOAD_ROOT=$env:CRYSTAL_DOWNLOAD_ROOT" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          ./tools/bootstrap-environment.ps1 -InstallRoot $env:CRYSTAL_ENV_ROOT -DownloadRoot $env:CRYSTAL_DOWNLOAD_ROOT
 
       - name: Verify components and Git
         shell: powershell
