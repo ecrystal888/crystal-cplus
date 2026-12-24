@@ -73,6 +73,27 @@ try {
         Write-Host '未找到 Git 自带的 OpenSSL，跳过本地密码预检查；仍会由 GitHub 签名步骤验证。'
     }
 
+    Import-Module PKI
+    $certificate = Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password $securePassword
+    if (-not $certificate) {
+        throw 'PFX 无法导入为 Windows 证书。'
+    }
+    try {
+        if (-not $certificate.HasPrivateKey) {
+            throw '这个 PFX 没有私钥，不能用于代码签名。'
+        }
+        $codeSigningUsage = @(
+            $certificate.EnhancedKeyUsageList |
+                Where-Object { $_.Value -eq '1.3.6.1.5.5.7.3.3' }
+        )
+        if ($codeSigningUsage.Count -eq 0) {
+            throw '这个证书不是 Code Signing 证书，缺少用途 1.3.6.1.5.5.7.3.3。请更换为代码签名证书。'
+        }
+    }
+    finally {
+        Remove-Item -LiteralPath "Cert:\CurrentUser\My\$($certificate.Thumbprint)" -Force -ErrorAction SilentlyContinue
+    }
+
     $pfxBase64 = [Convert]::ToBase64String(
         [IO.File]::ReadAllBytes($pfx))
     $pfxBase64 | & $ghPath secret set CRYSTAL_SIGNING_PFX_BASE64 --env $EnvironmentName --repo $Repository
