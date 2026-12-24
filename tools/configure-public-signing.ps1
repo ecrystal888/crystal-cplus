@@ -8,15 +8,16 @@
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
-$gh = Get-Command gh.exe -ErrorAction SilentlyContinue
-if (-not $gh -and
-    (Test-Path -LiteralPath 'O:\environment\gh\bin\gh.exe' -PathType Leaf)) {
-    $gh = Get-Item -LiteralPath 'O:\environment\gh\bin\gh.exe'
+$ghPath = $null
+$ghCommand = Get-Command gh.exe -ErrorAction SilentlyContinue
+if ($ghCommand) {
+    $ghPath = $ghCommand.Source
+} elseif (Test-Path -LiteralPath 'O:\environment\gh\bin\gh.exe' -PathType Leaf) {
+    $ghPath = 'O:\environment\gh\bin\gh.exe'
 }
-if (-not $gh) {
+if (-not $ghPath) {
     throw '找不到 gh.exe。请先安装 GitHub CLI 并登录。'
 }
-$ghPath = $gh.Source
 
 & $ghPath auth status *> $null
 if ($LASTEXITCODE -ne 0) {
