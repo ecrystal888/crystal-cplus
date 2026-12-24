@@ -32,6 +32,7 @@ foreach(required_target IN ITEMS
     crystal_application_contracts
     crystal_application
     crystal_debug
+    crystal_gui
     crystal_workbench
 )
     string(FIND "${cmake_text}" "add_library(${required_target}" target_position)
@@ -299,6 +300,7 @@ get_target_link_block(crystal_toolchain toolchain_links)
 get_target_link_block(crystal_project project_links)
 get_target_link_block(crystal_application application_links)
 get_target_link_block(crystal_debug debug_links)
+get_target_link_block(crystal_gui gui_links)
 
 foreach(forbidden IN ITEMS crystal_compiler crystal_toolchain crystal_project)
     if(platform_links MATCHES "${forbidden}")
@@ -332,6 +334,19 @@ if(NOT debug_links MATCHES "crystal_debug_contracts")
 endif()
 if(debug_links MATCHES "crystal_compiler|crystal_toolchain|crystal_project|crystal_application|crystal_workbench|crystal_gui|Qt")
     message(FATAL_ERROR "crystal_debug depends on a forbidden layer")
+endif()
+
+if(NOT gui_links MATCHES "crystal_application_contracts")
+    message(FATAL_ERROR "crystal_gui must expose crystal_application_contracts")
+endif()
+string(REGEX REPLACE
+    "crystal_application_contracts|Qt6::Widgets|Qt6::Concurrent|PUBLIC|target_link_libraries\\(crystal_gui|[ \t\r\n)]"
+    ""
+    unexpected_gui_links
+    "${gui_links}"
+)
+if(NOT unexpected_gui_links STREQUAL "")
+    message(FATAL_ERROR "crystal_gui links unexpected targets: ${unexpected_gui_links}")
 endif()
 
 message(STATUS "Architecture dependency guard passed")
