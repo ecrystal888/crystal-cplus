@@ -274,6 +274,7 @@ install(DIRECTORY docs/release DESTINATION docs
     FILES_MATCHING
         PATTERN "*.md"
         PATTERN "COMPONENT-UPDATES.md" EXCLUDE
+        PATTERN "PUBLIC-RELEASE.md" EXCLUDE
 )
 install(FILES config/components.lock.json DESTINATION config)
 install(FILES

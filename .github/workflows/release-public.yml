@@ -1,0 +1,129 @@
+name: Crystal C++ IDE public release candidate
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Package version
+        required: true
+        default: 0.4.0-preview
+      confirmation:
+        description: Enter PUBLIC_RELEASE
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  release-candidate:
+    runs-on: windows-2025
+    environment: public-release
+    timeout-minutes: 60
+    env:
+      CRYSTAL_ENV_ROOT: ${{ runner.temp }}\crystal-environment
+      CRYSTAL_DOWNLOAD_ROOT: ${{ runner.temp }}\crystal-downloads
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Validate manual release request
+        shell: powershell
+        run: |
+          if ('${{ inputs.confirmation }}' -ne 'PUBLIC_RELEASE') {
+            throw 'Release confirmation must be PUBLIC_RELEASE'
+          }
+          if ('${{ inputs.version }}' -notmatch '^[0-9]+\.[0-9]+\.[0-9]+-preview$') {
+            throw 'Only semantic preview versions are accepted by this workflow'
+          }
+          $cmakeText = Get-Content -Raw -Encoding UTF8 CMakeLists.txt
+          $projectMatch = [regex]::Match(
+            $cmakeText,
+            'project\(CrystalCppIDE VERSION ([0-9]+\.[0-9]+\.[0-9]+)')
+          if (-not $projectMatch.Success -or
+              '${{ inputs.version }}' -ne ($projectMatch.Groups[1].Value + '-preview')) {
+            throw 'Workflow version must match CMake project version with -preview suffix'
+          }
+
+      - name: Bootstrap locked toolchain
+        shell: powershell
+        run: ./tools/bootstrap-environment.ps1 -InstallRoot $env:CRYSTAL_ENV_ROOT -DownloadRoot $env:CRYSTAL_DOWNLOAD_ROOT
+
+      - name: Verify components and Git
+        shell: powershell
+        run: |
+          ./tools/check-components.ps1
+          ./tools/verify-git-version.ps1
+
+      - name: Build and test Release
+        shell: powershell
+        run: |
+          . ./scripts/env.ps1
+          cmake --preset windows-x64-release
+          cmake --build --preset windows-x64-release
+          ctest --test-dir build\windows-x64-release -j 2 --output-on-failure
+
+      - name: Install and sign executable before metadata
+        shell: powershell
+        env:
+          CRYSTAL_SIGNING_PFX_BASE64: ${{ secrets.CRYSTAL_SIGNING_PFX_BASE64 }}
+          CRYSTAL_SIGNING_PFX_PASSWORD: ${{ secrets.CRYSTAL_SIGNING_PFX_PASSWORD }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          . ./scripts/env.ps1
+          if ([string]::IsNullOrWhiteSpace($env:CRYSTAL_SIGNING_PFX_BASE64) -or
+              [string]::IsNullOrWhiteSpace($env:CRYSTAL_SIGNING_PFX_PASSWORD)) {
+            throw 'Production signing certificate secrets are required'
+          }
+          $version = '${{ inputs.version }}'
+          $stage = Join-Path 'out\public\stage' "crystal-cpp-ide-core-$version-windows-x64"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          cmake --install build\windows-x64-release --prefix $stage
+          $pfx = Join-Path $env:RUNNER_TEMP 'crystal-signing.pfx'
+          try {
+            [IO.File]::WriteAllBytes(
+              $pfx,
+              [Convert]::FromBase64String($env:CRYSTAL_SIGNING_PFX_BASE64))
+            $executable = Join-Path $stage 'bin\crystal-cpp-ide.exe'
+            & .\tools\sign-release-executable.ps1 -Executable $executable -PfxPath $pfx
+          }
+          finally {
+            Remove-Item -LiteralPath $pfx -Force -ErrorAction SilentlyContinue
+          }
+
+      - name: Regenerate metadata and package
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          . ./scripts/env.ps1
+          $version = '${{ inputs.version }}'
+          $commit = (& git rev-parse HEAD).Trim()
+          $epoch = (& git show -s --format=%ct HEAD).Trim()
+          $stage = Join-Path 'out\public\stage' "crystal-cpp-ide-core-$version-windows-x64"
+          & .\tools\generate-release-metadata.ps1 -InstallRoot $stage -Version $version -SourceCommit $commit -SourceDirty false -SourceDateEpoch $epoch -ComponentManifest config\components.lock.json
+          $archive = Join-Path 'out\public' "crystal-cpp-ide-core-$version-windows-x64.zip"
+          & .\tools\create-reproducible-zip.ps1 -SourceDirectory $stage -OutputArchive $archive
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash.ToLowerInvariant()
+          [IO.File]::WriteAllText(
+            "$archive.sha256",
+            "$hash  $(Split-Path -Leaf $archive)$([Environment]::NewLine)",
+            (New-Object Text.UTF8Encoding($false)))
+          & .\tools\verify-release-package.ps1 -Archive $archive -RequireCleanSource -ExpectedSourceCommit $commit
+
+      - name: Create and verify source archive
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $commit = (& git rev-parse HEAD).Trim()
+          & .\tools\create-source-release.ps1 -Commit $commit -Version '${{ inputs.version }}' -OutputDirectory out\public -RequireCleanSource
+          $sourceArchive = Join-Path 'out\public' "crystal-cpp-ide-core-${{ inputs.version }}-source.zip"
+          & .\tools\verify-source-release.ps1 -Archive $sourceArchive -ExpectedSourceCommit $commit
+
+      - name: Upload signed release candidate
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: crystal-cpp-ide-public-release-candidate
+          path: |
+            out/public/*.zip
+            out/public/*.sha256
+            out/public/SOURCE-RELEASE.json
+          if-no-files-found: error

@@ -51,5 +51,6 @@ The generated index deliberately records unresolved distribution facts:
   ZPL/PDS/BSD/LGPL notice file are included verbatim;
 - Qt is not present in this core preview and requires a verified official
   source archive SHA-256 before integration;
-- production code signing, remote CI execution and product-level Qt GUI
-  acceptance remain outside this core preview packaging slice.
+- signing and source-archive tooling is provided, but production signing and
+  remote CI execution require the external certificate and repository remote;
+- product-level Qt GUI acceptance remains outside this core preview slice.
