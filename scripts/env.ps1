@@ -1,8 +1,26 @@
 $ErrorActionPreference = 'Stop'
 
-$crystalMingw = if ($env:CRYSTAL_MINGW_ROOT) { $env:CRYSTAL_MINGW_ROOT } else { 'O:\environment\mingw64' }
-$crystalNinja = if ($env:CRYSTAL_NINJA_ROOT) { $env:CRYSTAL_NINJA_ROOT } else { 'O:\environment\ninja' }
-$crystalCmake = if ($env:CRYSTAL_CMAKE_ROOT) { $env:CRYSTAL_CMAKE_ROOT } else { 'O:\environment\cmake' }
+$crystalMingw = if ($env:CRYSTAL_MINGW_ROOT) {
+    $env:CRYSTAL_MINGW_ROOT
+} elseif ($env:CRYSTAL_ENV_ROOT) {
+    Join-Path $env:CRYSTAL_ENV_ROOT 'mingw64'
+} else {
+    'O:\environment\mingw64'
+}
+$crystalNinja = if ($env:CRYSTAL_NINJA_ROOT) {
+    $env:CRYSTAL_NINJA_ROOT
+} elseif ($env:CRYSTAL_ENV_ROOT) {
+    Join-Path $env:CRYSTAL_ENV_ROOT 'ninja'
+} else {
+    'O:\environment\ninja'
+}
+$crystalCmake = if ($env:CRYSTAL_CMAKE_ROOT) {
+    $env:CRYSTAL_CMAKE_ROOT
+} elseif ($env:CRYSTAL_ENV_ROOT) {
+    Join-Path $env:CRYSTAL_ENV_ROOT 'cmake'
+} else {
+    'O:\environment\cmake'
+}
 $crystalGit = if ($env:CRYSTAL_GIT_ROOT) { $env:CRYSTAL_GIT_ROOT } else { 'O:\environment\git' }
 $crystalGh = if ($env:CRYSTAL_GH_ROOT) { $env:CRYSTAL_GH_ROOT } else { 'O:\environment\gh' }
 
