@@ -15,9 +15,10 @@ push, or publish a GitHub Release.
 
 The workflow also accepts one environment secret named CRYSTAL_CPLUS. Its
 value can be a Base64 PFX for an empty-password certificate, JSON with
-pfxBase64 and password fields, or Base64-encoded JSON with the same fields.
-Secret contents are parsed only inside the runner process and are never
-printed.
+pfxBase64 and password fields, Base64-encoded JSON with the same fields, or a
+combined PEM certificate/private-key file. PEM material is converted to a
+temporary PFX with a randomly generated export password. Secret contents are
+parsed only inside the runner process and are never printed.
 
 The private key and password are never written to the repository. The workflow
 decodes the PFX into the runner temporary directory, imports it into the

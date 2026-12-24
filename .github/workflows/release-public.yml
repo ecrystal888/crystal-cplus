@@ -74,6 +74,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           . ./scripts/env.ps1
           $pfxBytes = $null
+          $pemText = $null
           $password = [string]$env:CRYSTAL_SIGNING_PFX_PASSWORD
           if (-not [string]::IsNullOrWhiteSpace($env:CRYSTAL_SIGNING_PFX_BASE64)) {
             $pfxBytes = [Convert]::FromBase64String(
@@ -83,6 +84,8 @@ jobs:
             $jsonText = $null
             if ($material.StartsWith('{')) {
               $jsonText = $material
+            } elseif ($material.StartsWith('-----BEGIN')) {
+              $pemText = $material
             } else {
               $decoded = [Convert]::FromBase64String($material)
               $decodedText = [Text.Encoding]::UTF8.GetString($decoded).TrimStart([char]0xFEFF)
@@ -104,8 +107,37 @@ jobs:
               }
             }
           }
-          if ($null -eq $pfxBytes -or $pfxBytes.Length -eq 0) {
-            throw 'A signing PFX secret is required'
+          if (($null -eq $pfxBytes -or $pfxBytes.Length -eq 0) -and
+              [string]::IsNullOrWhiteSpace($pemText)) {
+            throw 'A signing PFX or combined PEM secret is required'
+          }
+          if (-not [string]::IsNullOrWhiteSpace($pemText)) {
+            $git = (Get-Command git.exe).Source
+            $gitRoot = Split-Path (Split-Path $git -Parent) -Parent
+            $openssl = Join-Path $gitRoot 'usr\bin\openssl.exe'
+            if (-not (Test-Path -LiteralPath $openssl -PathType Leaf)) {
+              throw 'OpenSSL from Git for Windows was not found'
+            }
+            $pemPath = Join-Path $env:RUNNER_TEMP 'crystal-signing.pem'
+            $convertedPfx = Join-Path $env:RUNNER_TEMP 'crystal-signing-converted.pfx'
+            [IO.File]::WriteAllText(
+              $pemPath,
+              $pemText,
+              (New-Object Text.UTF8Encoding($false)))
+            try {
+              $password = [Guid]::NewGuid().ToString('N')
+              $env:CRYSTAL_KEY_PASSWORD = [string]$env:CRYSTAL_SIGNING_PFX_PASSWORD
+              $env:CRYSTAL_PFX_EXPORT_PASSWORD = $password
+              & $openssl pkcs12 -export -in $pemPath -inkey $pemPath -out $convertedPfx -passin 'env:CRYSTAL_KEY_PASSWORD' -passout 'env:CRYSTAL_PFX_EXPORT_PASSWORD'
+              if ($LASTEXITCODE -ne 0) {
+                throw 'Combined PEM signing material could not be converted to PFX'
+              }
+              $pfxBytes = [IO.File]::ReadAllBytes($convertedPfx)
+            }
+            finally {
+              Remove-Item -LiteralPath $pemPath,$convertedPfx -Force -ErrorAction SilentlyContinue
+              Remove-Item Env:CRYSTAL_KEY_PASSWORD,Env:CRYSTAL_PFX_EXPORT_PASSWORD -ErrorAction SilentlyContinue
+            }
           }
           $version = '${{ inputs.version }}'
           $stage = Join-Path 'out\public\stage' "crystal-cpp-ide-core-$version-windows-x64"
