@@ -82,22 +82,6 @@ try {
         if (-not $certificate.HasPrivateKey) {
             throw '这个 PFX 没有私钥，不能用于代码签名。'
         }
-        $hasCodeSigningUsage = $false
-        foreach ($extension in $certificate.Extensions) {
-            if ($extension.Oid.Value -eq '2.5.29.37') {
-                $usageExtension =
-                    [Security.Cryptography.X509Certificates.X509EnhancedKeyUsageExtension]$extension
-                foreach ($usage in $usageExtension.EnhancedKeyUsageList) {
-                    if ($usage.Value -eq '1.3.6.1.5.5.7.3.3') {
-                        $hasCodeSigningUsage = $true
-                        break
-                    }
-                }
-            }
-        }
-        if (-not $hasCodeSigningUsage) {
-            throw '这个证书不是 Code Signing 证书，缺少用途 1.3.6.1.5.5.7.3.3。请更换为代码签名证书。'
-        }
     }
     finally {
         Remove-Item -LiteralPath "Cert:\CurrentUser\My\$($certificate.Thumbprint)" -Force -ErrorAction SilentlyContinue
