@@ -130,7 +130,8 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 Write-Host '[7/7] 下载自签测试包...'
-$downloadRoot = Join-Path (Resolve-Path '.').Path 'out\self-signed-preview\download'
+$downloadRoot = Join-Path (
+    (Resolve-Path '.').Path) "out\self-signed-preview\download\$runId"
 New-Item -ItemType Directory -Force -Path $downloadRoot | Out-Null
 & $ghPath run download $runId --repo $Repository --name crystal-cpp-ide-self-signed-preview --dir $downloadRoot
 if ($LASTEXITCODE -ne 0) {
