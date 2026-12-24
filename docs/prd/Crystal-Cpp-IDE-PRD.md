@@ -1,7 +1,7 @@
 # Crystal C++ IDE 产品需求文档
 
 - 状态：Active
-- 版本：0.3.1
+- 版本：0.4.0-preview
 - 日期：2026-12-23
 - 说明：本文是 Crystal C++ IDE 的产品需求源。`review-output/02-产品需求文档PRD.md` 保留为外部产品行为基线研究，不再替代本文件。
 
@@ -44,7 +44,7 @@ Crystal C++ IDE 是面向 Windows 个人开发者、C/C++ 学习者和算法练�
 | CR-REL-001 | 可复现、自包含构建 | verified-local | 两次 Release 哈希一致、无 MinGW DLL 依赖 |
 | CR-ARCH-001 | 模块化单体与可执行依赖边界 | verified-stage | CMake 分层目标与 architecture CTest 生效 |
 | CR-IDE-001 | 最小桌面工作台 | planned | 首次启动、文件/项目、后台任务、错误跳转 |
-| CR-DBG-001 | GDB/MI 源码级调试 | planned | 断点、栈帧、变量、继续/单步和安全停止 |
+| CR-DBG-001 | GDB/MI 源码级调试 | prototype | 独立 adapter 与测试覆盖已实现；尚未接入 GUI/CLI，sidecar 和并发终止仍待发行硬化 |
 | CR-EDU-001 | 问题集、代码理解与教学模板 | planned | 用例比较、超时、导航和模板实例化 |
 | CR-ECO-001 | 主题、VCS、扩展和外部工具 | planned | 可配置、失败隔离、离线可用 |
 | CR-REL-002 | 公开发行治理 | blocked | 许可证/Qt ADR 已接受；SBOM、第三方许可索引、签名、安装包合规和远端 CI 首次运行仍待完成 |

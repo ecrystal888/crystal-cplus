@@ -6,7 +6,7 @@ This project is licensed under the GNU General Public License, version 3 or
 any later version. The official GPL v3 text is in the top-level LICENSE file.
 
 Qt integration policy:
-Crystal C++ IDE plans to integrate the official Qt 6.12.1 open-source release
+Crystal C++ IDE plans to integrate the official Qt 6.13.0 open-source release
 under the terms recorded in ADR-0005. Dynamic linking to Qt libraries is the
 preferred deployment form. Every binary distribution must include applicable
 GPLv3/Qt license texts and notices, build/install information, Qt dynamic

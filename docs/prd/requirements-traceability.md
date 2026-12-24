@@ -13,7 +13,7 @@
 | CR-REL-001 | 静态 CLI、确定性链接、bootstrap、CI YAML | 两次 Release 哈希、清除开发 PATH | verified-local |
 | CR-ARCH-001 | CMake 分层、纯诊断为独立头、强化 include 守卫、`crystal_application_contracts` 与 `ApplicationPort` | `tools/check-architecture.cmake`、CTest architecture/contract/application | verified-stage |
 | CR-IDE-001 | GUI application contracts/实时流边界已冻结（ADR-0009/0011）；桌面实现尚未开始 | `test_application` 正常/边界/错误、实时输出/输入、独立链接探针 | planned |
-| CR-DBG-001 | `crystal_debug_contracts`/`DebugPort` 已冻结（ADR-0013）；GDB/MI adapter 尚未实现 | `debug_contract` 独立链接探针、architecture 守卫 | planned |
+| CR-DBG-001 | `crystal_debug_contracts`/`DebugPort` 与独立 GDB/MI adapter 已实现（ADR-0013/0014）；尚无生产入口，sidecar 和并发终止未通过发行验收 | `debug` 中文路径端到端、`debug_contract`、architecture 守卫 | prototype |
 | CR-EDU-001 | 尚未实现 | G5 | planned |
 | CR-ECO-001 | 尚未实现 | G5 | planned |
 | CR-REL-002 | ADR-0005、LICENSE/NOTICE、SBOM、签名、远端 CI | 许可证决策已完成；SBOM/许可证索引、签名、安装包合规与远端 CI 待完成 | blocked |

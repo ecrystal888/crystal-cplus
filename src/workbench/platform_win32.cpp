@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdlib>
 #include <system_error>
+#include <vector>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -10,6 +12,52 @@
 #endif
 
 namespace crystal::ide::platform {
+
+namespace {
+
+bool is_ascii_path(const std::filesystem::path& path) {
+    const std::u8string value = path.u8string();
+    return std::all_of(value.begin(), value.end(), [](char8_t character) {
+        return static_cast<unsigned char>(character) < 0x80U;
+    });
+}
+
+void add_temporary_root(
+    std::vector<std::filesystem::path>& roots,
+    const std::filesystem::path& candidate) {
+    if (candidate.empty() || !candidate.is_absolute() || !is_ascii_path(candidate)) {
+        return;
+    }
+    std::error_code error;
+    if (!std::filesystem::is_directory(candidate, error) || error) {
+        return;
+    }
+#ifdef _WIN32
+    const DWORD attributes = GetFileAttributesW(candidate.c_str());
+    if (attributes == INVALID_FILE_ATTRIBUTES
+        || (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+        return;
+    }
+#endif
+    const auto duplicate = std::any_of(
+        roots.begin(), roots.end(), [&candidate](const auto& existing) {
+            return paths_equal_case_insensitive(existing, candidate);
+        });
+    if (!duplicate) {
+        roots.push_back(candidate);
+    }
+}
+
+void add_environment_root(
+    std::vector<std::filesystem::path>& roots,
+    const char* name) {
+    const char* value = std::getenv(name);
+    if (value != nullptr && value[0] != '\0') {
+        add_temporary_root(roots, std::filesystem::path(value));
+    }
+}
+
+}  // namespace
 
 std::string utf8_from_wide(std::wstring_view text) {
 #ifdef _WIN32
@@ -68,50 +116,63 @@ std::filesystem::path create_private_temporary_directory(
     std::string_view prefix,
     std::string& error) {
     std::error_code filesystem_error;
-    const std::filesystem::path root = std::filesystem::temp_directory_path(filesystem_error);
-    if (filesystem_error) {
-        error = "cannot locate temporary directory: " + filesystem_error.message();
+    std::vector<std::filesystem::path> roots;
+    const std::filesystem::path preferred =
+        std::filesystem::temp_directory_path(filesystem_error);
+    if (!filesystem_error) {
+        add_temporary_root(roots, preferred);
+    }
+    add_environment_root(roots, "PUBLIC");
+    add_environment_root(roots, "ProgramData");
+    if (roots.empty()) {
+        error = "cannot locate a writable ASCII temporary directory";
         return {};
     }
-    for (int attempt = 0; attempt < 32; ++attempt) {
-        const std::string nonce = secure_random_hex(16);
-        if (nonce.empty()) {
-            error = "cannot generate secure temporary directory name";
-            return {};
-        }
-        const std::filesystem::path candidate =
-            root / (std::string(prefix) + nonce);
+
+    for (const std::filesystem::path& root : roots) {
+        for (int attempt = 0; attempt < 32; ++attempt) {
+            const std::string nonce = secure_random_hex(16);
+            if (nonce.empty()) {
+                error = "cannot generate secure temporary directory name";
+                return {};
+            }
+            const std::filesystem::path candidate =
+                root / (std::string(prefix) + nonce);
 #ifdef _WIN32
-        if (CreateDirectoryW(candidate.c_str(), nullptr) == 0) {
-            const DWORD create_error = GetLastError();
-            if (create_error == ERROR_ALREADY_EXISTS) {
-                continue;
+            if (CreateDirectoryW(candidate.c_str(), nullptr) == 0) {
+                const DWORD create_error = GetLastError();
+                if (create_error == ERROR_ALREADY_EXISTS) {
+                    continue;
+                }
+                if (create_error == ERROR_ACCESS_DENIED) {
+                    break;
+                }
+                error = "cannot create private temporary directory: "
+                      + std::error_code(
+                            static_cast<int>(create_error), std::system_category())
+                            .message();
+                return {};
             }
-            error = "cannot create private temporary directory: "
-                  + std::error_code(
-                        static_cast<int>(create_error), std::system_category())
-                        .message();
-            return {};
-        }
-        const DWORD attributes = GetFileAttributesW(candidate.c_str());
-        if (attributes == INVALID_FILE_ATTRIBUTES
-            || (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
-            std::filesystem::remove(candidate, filesystem_error);
-            error = "temporary path is not a private directory";
-            return {};
-        }
+            const DWORD attributes = GetFileAttributesW(candidate.c_str());
+            if (attributes == INVALID_FILE_ATTRIBUTES
+                || (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+                std::filesystem::remove(candidate, filesystem_error);
+                error = "temporary path is not a private directory";
+                return {};
+            }
 #else
-        if (!std::filesystem::create_directory(candidate, filesystem_error)) {
-            if (!filesystem_error) {
-                continue;
+            if (!std::filesystem::create_directory(candidate, filesystem_error)) {
+                if (!filesystem_error) {
+                    continue;
+                }
+                error = filesystem_error.message();
+                return {};
             }
-            error = filesystem_error.message();
-            return {};
-        }
 #endif
-        return candidate;
+            return candidate;
+        }
     }
-    error = "cannot allocate unique temporary directory";
+    error = "cannot allocate unique ASCII temporary directory";
     return {};
 }
 

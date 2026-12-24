@@ -31,6 +31,7 @@ foreach(required_target IN ITEMS
     crystal_debug_contracts
     crystal_application_contracts
     crystal_application
+    crystal_debug
     crystal_workbench
 )
     string(FIND "${cmake_text}" "add_library(${required_target}" target_position)
@@ -266,6 +267,9 @@ foreach(portable_file IN ITEMS
     src/workbench/workbench_projects.cpp
     src/workbench/session_application_port.cpp
     src/workbench/workbench_toolchains.cpp
+    src/debug/gdb_mi_adapter.cpp
+    src/debug/gdb_mi_parser.cpp
+    src/debug/gdb_mi_parser.hpp
     src/cli/build_commands.cpp
     src/cli/command_support.cpp
     src/cli/main.cpp
@@ -294,6 +298,7 @@ get_target_link_block(crystal_compiler compiler_links)
 get_target_link_block(crystal_toolchain toolchain_links)
 get_target_link_block(crystal_project project_links)
 get_target_link_block(crystal_application application_links)
+get_target_link_block(crystal_debug debug_links)
 
 foreach(forbidden IN ITEMS crystal_compiler crystal_toolchain crystal_project)
     if(platform_links MATCHES "${forbidden}")
@@ -321,6 +326,12 @@ if(application_links MATCHES "crystal_workbench|crystal-cpp-ide|workbench-tests"
 endif()
 if(NOT application_links MATCHES "crystal_application_contracts")
     message(FATAL_ERROR "crystal_application must expose crystal_application_contracts")
+endif()
+if(NOT debug_links MATCHES "crystal_debug_contracts")
+    message(FATAL_ERROR "crystal_debug must expose crystal_debug_contracts")
+endif()
+if(debug_links MATCHES "crystal_compiler|crystal_toolchain|crystal_project|crystal_application|crystal_workbench|crystal_gui|Qt")
+    message(FATAL_ERROR "crystal_debug depends on a forbidden layer")
 endif()
 
 message(STATUS "Architecture dependency guard passed")

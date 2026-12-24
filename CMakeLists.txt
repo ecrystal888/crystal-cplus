@@ -1,6 +1,7 @@
 cmake_minimum_required(VERSION 4.0)
 
-project(CrystalCppIDE VERSION 0.3.1 LANGUAGES CXX)
+project(CrystalCppIDE VERSION 0.4.0 LANGUAGES CXX)
+set(CRYSTAL_PACKAGE_VERSION "${PROJECT_VERSION}-preview")
 
 set(CMAKE_CXX_EXTENSIONS OFF)
 
@@ -113,6 +114,16 @@ target_link_libraries(crystal_application
     crystal_platform
 )
 
+add_library(crystal_debug STATIC
+    src/debug/gdb_mi_adapter.cpp
+    src/debug/gdb_mi_parser.cpp
+)
+crystal_public_library(crystal_debug)
+target_link_libraries(crystal_debug
+    PUBLIC crystal_debug_contracts
+    PRIVATE crystal_platform
+)
+
 if(WIN32)
     target_compile_definitions(crystal_platform
         PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00
@@ -153,6 +164,7 @@ foreach(crystal_library IN ITEMS
     crystal_toolchain
     crystal_project
     crystal_application
+    crystal_debug
 )
     crystal_configure_warnings(${crystal_library})
 endforeach()
@@ -180,8 +192,79 @@ if(MINGW)
 endif()
 crystal_configure_warnings(crystal-cpp-ide)
 
+set(CRYSTAL_SOURCE_COMMIT "unknown")
+set(CRYSTAL_SOURCE_DIRTY "true")
+set(CRYSTAL_SOURCE_DATE_EPOCH "315532800")
+set(CRYSTAL_RELEASE_METADATA_SCRIPT
+    "${CMAKE_SOURCE_DIR}/tools/generate-release-metadata.ps1")
+set(CRYSTAL_COMPONENT_MANIFEST
+    "${CMAKE_SOURCE_DIR}/config/components.lock.json")
+find_package(Git QUIET)
+if(Git_FOUND)
+    execute_process(
+        COMMAND "${GIT_EXECUTABLE}" rev-parse --verify HEAD
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+        RESULT_VARIABLE crystal_git_commit_result
+        OUTPUT_VARIABLE crystal_git_commit
+        ERROR_QUIET
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        TIMEOUT 10
+    )
+    if(crystal_git_commit_result EQUAL 0 AND NOT crystal_git_commit STREQUAL "")
+        set(CRYSTAL_SOURCE_COMMIT "${crystal_git_commit}")
+    endif()
+
+    execute_process(
+        COMMAND "${GIT_EXECUTABLE}" status --porcelain --untracked-files=normal
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+        RESULT_VARIABLE crystal_git_status_result
+        OUTPUT_VARIABLE crystal_git_status
+        ERROR_QUIET
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        TIMEOUT 10
+    )
+    if(crystal_git_status_result EQUAL 0 AND crystal_git_status STREQUAL "")
+        set(CRYSTAL_SOURCE_DIRTY "false")
+    endif()
+
+    execute_process(
+        COMMAND "${GIT_EXECUTABLE}" show -s --format=%ct HEAD
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+        RESULT_VARIABLE crystal_git_epoch_result
+        OUTPUT_VARIABLE crystal_git_epoch
+        ERROR_QUIET
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        TIMEOUT 10
+    )
+    if(crystal_git_epoch_result EQUAL 0 AND crystal_git_epoch MATCHES "^[0-9]+$")
+        set(CRYSTAL_SOURCE_DATE_EPOCH "${crystal_git_epoch}")
+    endif()
+endif()
+
+configure_file(
+    cmake/install-release-metadata.cmake.in
+    "${CMAKE_BINARY_DIR}/install-release-metadata.cmake"
+    @ONLY
+)
+
 install(TARGETS crystal-cpp-ide RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(DIRECTORY include/crystal DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+install(FILES
+    LICENSE
+    NOTICE
+    README.md
+    docs/release/THIRD-PARTY-NOTICES.md
+    DESTINATION .
+)
+install(FILES
+    third_party/nlohmann/LICENSE.MIT
+    DESTINATION licenses/nlohmann-json
+)
+install(FILES
+    licenses/gcc-runtime/COPYING.RUNTIME
+    DESTINATION licenses/gcc-runtime
+)
+install(SCRIPT "${CMAKE_BINARY_DIR}/install-release-metadata.cmake")
 
 if(BUILD_TESTING)
     if(WIN32)
@@ -226,6 +309,7 @@ if(BUILD_TESTING)
         tests/test_cli.cpp
         tests/test_main.cpp
         tests/test_compiler.cpp
+        tests/test_debug.cpp
         tests/test_diagnostics.cpp
         tests/test_process.cpp
         tests/test_project.cpp
@@ -233,16 +317,21 @@ if(BUILD_TESTING)
         tests/test_tasks.cpp
         tests/test_toolchain.cpp
     )
-    target_link_libraries(workbench-tests PRIVATE crystal_workbench)
+    target_link_libraries(workbench-tests PRIVATE crystal_workbench crystal_debug)
     target_compile_definitions(workbench-tests PRIVATE
         CRYSTAL_TEST_CMAKE="${CMAKE_COMMAND}"
         CRYSTAL_TEST_CLI="$<TARGET_FILE:crystal-cpp-ide>"
+        CRYSTAL_TEST_VERSION="${PROJECT_VERSION}"
         CRYSTAL_TEST_MINGW_ROOT="${CRYSTAL_TEST_MINGW_ROOT_NORMALIZED}"
+        CRYSTAL_TEST_GDB="${CRYSTAL_TEST_MINGW_ROOT_NORMALIZED}/bin/gdb.exe"
         CRYSTAL_TEST_C_COMPILER="${CMAKE_C_COMPILER}"
         CRYSTAL_TEST_CXX_COMPILER="${CMAKE_CXX_COMPILER}"
         CRYSTAL_TEST_HANDLE_PROBE="$<TARGET_FILE:handle-inheritance-probe>"
         CRYSTAL_TEST_TREE_PROBE="$<TARGET_FILE:process-tree-probe>"
         CRYSTAL_TEST_SLOW_PROBE="$<TARGET_FILE:slow-process-probe>"
+    )
+    target_include_directories(workbench-tests PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/debug
     )
     if(WIN32)
         add_dependencies(workbench-tests handle-inheritance-probe)
@@ -256,17 +345,21 @@ if(BUILD_TESTING)
     endif()
     crystal_configure_warnings(workbench-tests)
 
-    foreach(test_name process toolchain diagnostics compiler cli task project session application)
+    foreach(test_name process toolchain diagnostics compiler cli task project session application debug)
         add_test(NAME ${test_name} COMMAND workbench-tests ${test_name})
+        set_tests_properties(${test_name} PROPERTIES TIMEOUT 120)
     endforeach()
+    set_tests_properties(debug PROPERTIES TIMEOUT 60)
     add_test(NAME contract COMMAND application-contract-probe)
     add_test(NAME debug_contract COMMAND debug-contract-probe)
+    set_tests_properties(contract debug_contract PROPERTIES TIMEOUT 60)
     add_test(
         NAME architecture
         COMMAND ${CMAKE_COMMAND}
             -DCRYSTAL_SOURCE_ROOT=${CMAKE_SOURCE_DIR}
             -P ${CMAKE_SOURCE_DIR}/tools/check-architecture.cmake
     )
+    set_tests_properties(architecture PROPERTIES TIMEOUT 60)
     if(WIN32)
         find_program(CRYSTAL_POWERSHELL_EXECUTABLE NAMES powershell pwsh)
         if(CRYSTAL_POWERSHELL_EXECUTABLE)
@@ -279,6 +372,23 @@ if(BUILD_TESTING)
                     -CliPath $<TARGET_FILE:crystal-cpp-ide>
                     -CompilerPath ${CMAKE_CXX_COMPILER}
             )
+            set_tests_properties(gdb_sourcemap PROPERTIES TIMEOUT 120)
         endif()
     endif()
 endif()
+
+set(CPACK_GENERATOR "External")
+set(CPACK_PACKAGE_NAME "Crystal C++ IDE Core")
+set(CPACK_PACKAGE_VENDOR "Crystal C++ IDE project")
+set(CPACK_PACKAGE_DESCRIPTION_SUMMARY
+    "Windows x64 C/C++ workbench core technical preview")
+set(CPACK_PACKAGE_VERSION "${CRYSTAL_PACKAGE_VERSION}")
+set(CPACK_PACKAGE_DIRECTORY "${CMAKE_BINARY_DIR}/package")
+set(CPACK_PACKAGE_FILE_NAME
+    "crystal-cpp-ide-core-${CRYSTAL_PACKAGE_VERSION}-windows-x64")
+set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_SOURCE_DIR}/LICENSE")
+set(CPACK_RESOURCE_FILE_README "${CMAKE_SOURCE_DIR}/README.md")
+set(CPACK_EXTERNAL_ENABLE_STAGING TRUE)
+set(CPACK_EXTERNAL_PACKAGE_SCRIPT
+    "${CMAKE_SOURCE_DIR}/cmake/crystal-cpack-external.cmake")
+include(CPack)

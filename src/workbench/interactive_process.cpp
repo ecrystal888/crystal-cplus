@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <chrono>
 #include <limits>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -36,16 +37,29 @@ std::wstring build_command_line(const InteractiveProcessRequest& request) {
 }  // namespace
 
 struct InteractiveProcess::Impl {
+    struct InputPipe {
+        explicit InputPipe(UniqueHandle&& value) : handle(std::move(value)) {}
+
+        UniqueHandle handle;
+        std::mutex mutex;
+    };
+
+    struct ReadPipe {
+        explicit ReadPipe(UniqueHandle&& value) : handle(std::move(value)) {}
+
+        UniqueHandle handle;
+        mutable std::mutex mutex;
+        bool eof{false};
+    };
+
     mutable std::mutex mutex;
     UniqueHandle process;
-    UniqueHandle input_write;
-    UniqueHandle output_read;
-    UniqueHandle error_read;
+    std::shared_ptr<InputPipe> input_write;
+    std::shared_ptr<ReadPipe> output_read;
+    std::shared_ptr<ReadPipe> error_read;
     UniqueHandle job;
     std::optional<int> exit_code;
     bool started{false};
-    bool stdout_eof{false};
-    bool stderr_eof{false};
 
     void refresh_exit_locked() {
         if (!process) {
@@ -66,31 +80,38 @@ struct InteractiveProcess::Impl {
         return started && static_cast<bool>(process);
     }
 
-    [[nodiscard]] bool available_locked(HANDLE pipe, bool& eof) const {
-        if (pipe == nullptr || pipe == INVALID_HANDLE_VALUE || eof) {
+    [[nodiscard]] static bool available(ReadPipe& pipe) {
+        const std::lock_guard lock(pipe.mutex);
+        if (pipe.handle.get() == nullptr || pipe.handle.get() == INVALID_HANDLE_VALUE
+            || pipe.eof) {
             return false;
         }
         DWORD available = 0;
-        if (PeekNamedPipe(pipe, nullptr, 0, nullptr, &available, nullptr) == 0) {
+        if (PeekNamedPipe(
+                pipe.handle.get(), nullptr, 0, nullptr, &available, nullptr)
+            == 0) {
             if (GetLastError() == ERROR_BROKEN_PIPE) {
-                eof = true;
+                pipe.eof = true;
             }
             return false;
         }
         return available > 0;
     }
 
-    [[nodiscard]] static std::string read_available_locked(
-        HANDLE pipe,
-        bool& eof,
+    [[nodiscard]] static std::string read_available(
+        ReadPipe& pipe,
         std::size_t max_bytes) {
-        if (pipe == nullptr || pipe == INVALID_HANDLE_VALUE || eof || max_bytes == 0) {
+        const std::lock_guard lock(pipe.mutex);
+        if (pipe.handle.get() == nullptr || pipe.handle.get() == INVALID_HANDLE_VALUE
+            || pipe.eof || max_bytes == 0) {
             return {};
         }
         DWORD available = 0;
-        if (PeekNamedPipe(pipe, nullptr, 0, nullptr, &available, nullptr) == 0) {
+        if (PeekNamedPipe(
+                pipe.handle.get(), nullptr, 0, nullptr, &available, nullptr)
+            == 0) {
             if (GetLastError() == ERROR_BROKEN_PIPE) {
-                eof = true;
+                pipe.eof = true;
             }
             return {};
         }
@@ -101,9 +122,10 @@ struct InteractiveProcess::Impl {
             max_bytes, static_cast<std::size_t>(available)));
         std::string result(static_cast<std::size_t>(wanted), '\0');
         DWORD received = 0;
-        if (ReadFile(pipe, result.data(), wanted, &received, nullptr) == 0) {
+        if (ReadFile(pipe.handle.get(), result.data(), wanted, &received, nullptr)
+            == 0) {
             if (GetLastError() == ERROR_BROKEN_PIPE) {
-                eof = true;
+                pipe.eof = true;
             }
             return {};
         }
@@ -289,14 +311,15 @@ Status InteractiveProcess::start(const InteractiveProcessRequest& request) {
         });
     }
 
-    impl_->input_write = std::move(input_write);
-    impl_->output_read = std::move(output_read);
-    impl_->error_read = std::move(error_read);
+    impl_->input_write =
+        std::make_shared<Impl::InputPipe>(std::move(input_write));
+    impl_->output_read =
+        std::make_shared<Impl::ReadPipe>(std::move(output_read));
+    impl_->error_read =
+        std::make_shared<Impl::ReadPipe>(std::move(error_read));
     impl_->process = std::move(process);
     impl_->job = std::move(job);
     impl_->exit_code.reset();
-    impl_->stdout_eof = false;
-    impl_->stderr_eof = false;
     impl_->started = true;
     return {};
 #else
@@ -319,13 +342,18 @@ bool InteractiveProcess::running() const {
 }
 
 Status InteractiveProcess::write_stdin(std::string_view data) {
-    const std::lock_guard lock(impl_->mutex);
-    if (!impl_->running_locked() || !impl_->input_write) {
-        return std::unexpected(Error{
-            ErrorCode::conflict,
-            "interactive process is not running",
-        });
+    std::shared_ptr<Impl::InputPipe> input;
+    {
+        const std::lock_guard lock(impl_->mutex);
+        if (!impl_->running_locked() || !impl_->input_write) {
+            return std::unexpected(Error{
+                ErrorCode::conflict,
+                "interactive process is not running",
+            });
+        }
+        input = impl_->input_write;
     }
+    const std::lock_guard lock(input->mutex);
     std::size_t offset = 0;
     while (offset < data.size()) {
         const std::size_t remaining = data.size() - offset;
@@ -334,7 +362,7 @@ Status InteractiveProcess::write_stdin(std::string_view data) {
             static_cast<std::size_t>(std::numeric_limits<DWORD>::max())));
         DWORD written = 0;
         if (WriteFile(
-                impl_->input_write.get(),
+                input->handle.get(),
                 data.data() + offset,
                 wanted,
                 &written,
@@ -358,29 +386,37 @@ Status InteractiveProcess::close_stdin() {
 }
 
 std::string InteractiveProcess::read_stdout(std::size_t max_bytes) {
-    const std::lock_guard lock(impl_->mutex);
-    return Impl::read_available_locked(
-        impl_->output_read.get(),
-        impl_->stdout_eof,
-        max_bytes);
+    std::shared_ptr<Impl::ReadPipe> output;
+    {
+        const std::lock_guard lock(impl_->mutex);
+        output = impl_->output_read;
+    }
+    return output ? Impl::read_available(*output, max_bytes) : std::string{};
 }
 
 std::string InteractiveProcess::read_stderr(std::size_t max_bytes) {
-    const std::lock_guard lock(impl_->mutex);
-    return Impl::read_available_locked(
-        impl_->error_read.get(),
-        impl_->stderr_eof,
-        max_bytes);
+    std::shared_ptr<Impl::ReadPipe> error;
+    {
+        const std::lock_guard lock(impl_->mutex);
+        error = impl_->error_read;
+    }
+    return error ? Impl::read_available(*error, max_bytes) : std::string{};
 }
 
 bool InteractiveProcess::wait_for_io(std::chrono::milliseconds timeout) {
     const auto deadline = std::chrono::steady_clock::now() + timeout;
     while (true) {
         {
+            std::shared_ptr<Impl::ReadPipe> output;
+            std::shared_ptr<Impl::ReadPipe> error;
             const std::lock_guard lock(impl_->mutex);
-            if (impl_->available_locked(impl_->output_read.get(), impl_->stdout_eof)
-                || impl_->available_locked(impl_->error_read.get(), impl_->stderr_eof)
-                || !impl_->running_locked()) {
+            if (!impl_->running_locked()) {
+                return true;
+            }
+            output = impl_->output_read;
+            error = impl_->error_read;
+            if ((output && Impl::available(*output))
+                || (error && Impl::available(*error))) {
                 return true;
             }
         }

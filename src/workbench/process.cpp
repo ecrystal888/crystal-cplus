@@ -7,8 +7,10 @@
 #include <iterator>
 #include <limits>
 #include <memory>
+#include <set>
 #include <system_error>
 #include <thread>
+#include <utility>
 
 namespace crystal::ide {
 
@@ -68,6 +70,147 @@ std::string read_pipe(
         }
     }
     return result;
+}
+
+struct EnvironmentBlock {
+    std::wstring key;
+    std::wstring value;
+    bool complete{false};
+};
+
+bool names_equal_case_insensitive(
+    std::wstring_view left,
+    std::wstring_view right) {
+    return CompareStringOrdinal(
+               left.data(),
+               static_cast<int>(left.size()),
+               right.data(),
+               static_cast<int>(right.size()),
+               TRUE)
+        == CSTR_EQUAL;
+}
+
+bool build_environment_block(
+    const std::vector<std::pair<std::string, std::string>>& overrides,
+    std::wstring& output,
+    std::string& error) {
+    if (overrides.empty()) {
+        return true;
+    }
+
+    LPWCH environment = GetEnvironmentStringsW();
+    if (environment == nullptr) {
+        error = "GetEnvironmentStringsW failed: "
+              + system_error_text(GetLastError());
+        return false;
+    }
+    struct EnvironmentGuard {
+        LPWCH value;
+        ~EnvironmentGuard() {
+            static_cast<void>(FreeEnvironmentStringsW(value));
+        }
+    } guard{environment};
+
+    std::vector<EnvironmentBlock> entries;
+    for (const wchar_t* cursor = environment; *cursor != L'\0';) {
+        const std::wstring raw(cursor);
+        cursor += raw.size() + 1U;
+        const std::size_t separator = raw.find(L'=', raw.empty() ? 0U : 1U);
+        if (separator == std::wstring::npos) {
+            error = "current Windows environment contains a malformed entry";
+            return false;
+        }
+        if (separator == 0) {
+            entries.push_back(EnvironmentBlock{
+                .key = raw,
+                .value = {},
+                .complete = true,
+            });
+        } else {
+            entries.push_back(EnvironmentBlock{
+                .key = raw.substr(0, separator),
+                .value = raw.substr(separator + 1U),
+                .complete = false,
+            });
+        }
+    }
+
+    std::set<std::wstring> override_names;
+    for (const auto& [name, value] : overrides) {
+        if (name.empty() || name.find('\0') != std::string::npos
+            || name.find('=') != std::string::npos
+            || value.find('\0') != std::string::npos) {
+            error = "environment override has an invalid name or value";
+            return false;
+        }
+        const std::wstring wide_name = utf8_to_wide(name);
+        const std::wstring wide_value = utf8_to_wide(value);
+        if (wide_name.empty() || (!value.empty() && wide_value.empty())) {
+            error = "environment override is not valid UTF-8";
+            return false;
+        }
+        const bool duplicate = std::any_of(
+            override_names.begin(),
+            override_names.end(),
+            [&wide_name](const std::wstring& existing) {
+                return names_equal_case_insensitive(existing, wide_name);
+            });
+        if (duplicate) {
+            error = "duplicate environment override name";
+            return false;
+        }
+        override_names.insert(wide_name);
+
+        auto existing = std::find_if(
+            entries.begin(),
+            entries.end(),
+            [&wide_name](const EnvironmentBlock& entry) {
+                return !entry.complete
+                    && names_equal_case_insensitive(entry.key, wide_name);
+            });
+        if (existing == entries.end()) {
+            entries.push_back(EnvironmentBlock{
+                .key = wide_name,
+                .value = wide_value,
+                .complete = false,
+            });
+        } else {
+            existing->value = wide_value;
+        }
+    }
+
+    std::vector<std::wstring> serialized;
+    serialized.reserve(entries.size());
+    for (const EnvironmentBlock& entry : entries) {
+        serialized.push_back(
+            entry.complete ? entry.key : entry.key + L"=" + entry.value);
+    }
+    std::sort(
+        serialized.begin(),
+        serialized.end(),
+        [](const std::wstring& left, const std::wstring& right) {
+            return CompareStringOrdinal(
+                       left.data(),
+                       static_cast<int>(left.size()),
+                       right.data(),
+                       static_cast<int>(right.size()),
+                       TRUE)
+                == CSTR_LESS_THAN;
+        });
+
+    constexpr std::size_t max_environment_characters = 1024U * 1024U;
+    output.clear();
+    for (const std::wstring& entry : serialized) {
+        if (entry.size() + 2U > max_environment_characters
+            || output.size() > max_environment_characters - entry.size() - 2U) {
+            error = "environment block exceeds the configured size limit";
+            return false;
+        }
+        output.append(entry);
+        output.push_back(L'\0');
+    }
+    output.push_back(L'\0');
+    return true;
 }
 
 #endif
@@ -212,6 +355,13 @@ ProcessResult ProcessRunner::run(const ProcessRequest& request) {
         command_line.append(quote_windows_argument(wide));
     }
 
+    std::wstring environment_block;
+    if (!build_environment_block(
+            request.environment_overrides, environment_block, result.error_message)) {
+        result.error_code = ErrorCode::invalid_argument;
+        return result;
+    }
+
     UniqueHandle input_read;
     UniqueHandle input_write;
     UniqueHandle output_read;
@@ -267,7 +417,7 @@ ProcessResult ProcessRunner::run(const ProcessRequest& request) {
         nullptr,
         TRUE,
         creation_flags,
-        nullptr,
+        environment_block.empty() ? nullptr : environment_block.data(),
         working_directory.empty() ? nullptr : working_directory.c_str(),
         &startup.StartupInfo,
         &process_info);

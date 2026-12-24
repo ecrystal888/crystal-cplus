@@ -1,7 +1,8 @@
 {
   "schemaVersion": 1,
-  "checkedAt": "2026-12-23T22:49:15Z",
-  "checkedAgainstCommit": "dd1384e",
+  "checkedAt": "2026-12-24T07:47:34Z",
+  "checkedAgainstCommit": "abe5086",
+  "workingTreeDirty": true,
   "policy": "latest-official-release",
   "components": [
     {
@@ -79,7 +80,9 @@
       "packageSource": "https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/qt6_6130/qt6_6130_mingw/Updates.xml",
       "sha1": "7e7920cc7bb3443e430b71dcb154a4a5d0decd56",
       "license": "LGPL-3.0/GPL-3.0 (modules vary)",
-      "integration": "source build with GCC 16.2.0/MinGW-w64 14.0.0 UCRT; official MinGW 15.1.0 prebuilt is ABI-incompatible"
+      "integration": "source build with GCC 16.2.0/MinGW-w64 14.0.0 UCRT; official MinGW 15.1.0 prebuilt is ABI-incompatible",
+      "releaseStatus": "pending-official-source-sha256",
+      "releaseNote": "Updates.xml identifies the official 6.13.0 repository, but the final source archive URL and SHA-256 must be recorded before Qt is included in a release."
     }
   ]
 }

@@ -9,6 +9,7 @@
 #include <fstream>
 #include <memory>
 #include <mutex>
+#include <stdexcept>
 #include <string>
 #include <thread>
 
@@ -127,11 +128,144 @@ RP_TEST("process") {
         static_cast<void>(interactive.read_stderr());
     }
     interactive_output += interactive.read_stdout();
-    RP_REQUIRE(interactive.exit_code().has_value());
-    RP_REQUIRE_EQ(*interactive.exit_code(), 0);
+    const auto interactive_exit_code = interactive.exit_code();
+    RP_REQUIRE(interactive_exit_code.has_value());
+    RP_REQUIRE_EQ(*interactive_exit_code, 0);
     RP_REQUIRE_EQ(interactive_output, std::string("interactive process\n"));
     RP_REQUIRE(interactive.terminate().has_value());
 #ifdef _WIN32
+    const auto environment_process = ProcessRunner::run(ProcessRequest{
+        .executable = std::filesystem::path(L"C:\\Windows\\System32\\cmd.exe"),
+        .arguments = {"/d", "/s", "/c", "set"},
+        .environment_overrides = {
+            {"TEMP", "C:\\crystal-env-test"},
+            {"TMP", "C:\\crystal-env-test"},
+        },
+    });
+    RP_REQUIRE(environment_process.started);
+    RP_REQUIRE_EQ(environment_process.exit_code, 0);
+    RP_REQUIRE(
+        environment_process.standard_output.find("C:\\crystal-env-test")
+        != std::string::npos);
+    const auto invalid_environment = ProcessRunner::run(ProcessRequest{
+        .executable = std::filesystem::path(L"C:\\Windows\\System32\\cmd.exe"),
+        .arguments = {"/d", "/c", "exit", "0"},
+        .environment_overrides = {{"BAD=NAME", "value"}},
+    });
+    RP_REQUIRE(!invalid_environment.started);
+    RP_REQUIRE(invalid_environment.error_code == ErrorCode::invalid_argument);
+
+    struct BackpressureState {
+        std::atomic_bool writer_started{false};
+        std::atomic_bool writer_finished{false};
+        std::atomic_bool reader_finished{false};
+        std::atomic_bool terminate_finished{false};
+        std::atomic_bool terminate_success{false};
+        std::string output;
+    };
+
+    const auto backpressure =
+        std::make_shared<InteractiveProcess>();
+    const auto backpressure_state =
+        std::make_shared<BackpressureState>();
+    RP_REQUIRE(backpressure->start(InteractiveProcessRequest{
+        .executable = std::filesystem::path(L"C:\\Windows\\System32\\cmd.exe"),
+        .arguments = {
+            "/d",
+            "/s",
+            "/c",
+            "for /L %i in (1,1,200000) do "
+            "@echo xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        },
+    }).has_value());
+    std::jthread backpressure_writer(
+        [backpressure, backpressure_state]() {
+            backpressure_state->writer_started.store(true);
+            static_cast<void>(
+                backpressure->write_stdin(std::string(2U * 1024U * 1024U, 'x')));
+            backpressure_state->writer_finished.store(true);
+        });
+    const auto writer_deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (!backpressure_state->writer_started.load()
+           && std::chrono::steady_clock::now() < writer_deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    const bool writer_blocked =
+        backpressure_state->writer_started.load()
+        && !backpressure_state->writer_finished.load();
+
+    std::jthread backpressure_reader(
+        [backpressure, backpressure_state]() {
+            backpressure_state->output = backpressure->read_stdout(4096);
+            backpressure_state->reader_finished.store(true);
+        });
+    const auto reader_deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (!backpressure_state->reader_finished.load()
+           && std::chrono::steady_clock::now() < reader_deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    const bool reader_completed = backpressure_state->reader_finished.load();
+
+    std::jthread backpressure_terminator(
+        [backpressure, backpressure_state]() {
+            backpressure_state->terminate_success.store(
+                backpressure->terminate().has_value());
+            backpressure_state->terminate_finished.store(true);
+        });
+    const auto terminate_deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (!backpressure_state->terminate_finished.load()
+           && std::chrono::steady_clock::now() < terminate_deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    const bool terminate_completed =
+        backpressure_state->terminate_finished.load();
+    const auto writer_exit_deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (!backpressure_state->writer_finished.load()
+           && std::chrono::steady_clock::now() < writer_exit_deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    const bool writer_completed = backpressure_state->writer_finished.load();
+
+    if (reader_completed) {
+        backpressure_reader.join();
+    } else {
+        backpressure_reader.detach();
+    }
+    if (terminate_completed) {
+        backpressure_terminator.join();
+    } else {
+        backpressure_terminator.detach();
+    }
+    if (writer_completed) {
+        backpressure_writer.join();
+    } else {
+        backpressure_writer.detach();
+    }
+
+    if (!writer_blocked) {
+        throw std::runtime_error(
+            "backpressure scenario did not block the stdin writer");
+    }
+    if (!reader_completed) {
+        throw std::runtime_error(
+            "stdin backpressure prevented stdout progress");
+    }
+    if (!terminate_completed) {
+        throw std::runtime_error(
+            "stdin backpressure prevented process termination");
+    }
+    if (!writer_completed) {
+        throw std::runtime_error(
+            "termination did not release a blocked stdin writer");
+    }
+    RP_REQUIRE(backpressure_state->terminate_success.load());
+    RP_REQUIRE(!backpressure_state->output.empty());
+
     const auto interactive_tree_stamp =
         std::chrono::steady_clock::now().time_since_epoch().count();
     const std::filesystem::path interactive_tree_directory =

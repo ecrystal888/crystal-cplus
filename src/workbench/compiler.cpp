@@ -373,6 +373,14 @@ BuildResult CompilerService::build(const BuildRequest& request) {
     process_request.stop_token = request.stop_token;
     process_request.on_standard_output = request.on_standard_output;
     process_request.on_standard_error = request.on_standard_error;
+    const std::string compiler_temporary_directory = path_utf8(staging.path());
+    if (!compiler_temporary_directory.empty()) {
+        process_request.environment_overrides = {
+            {"TEMP", compiler_temporary_directory},
+            {"TMP", compiler_temporary_directory},
+            {"TMPDIR", compiler_temporary_directory},
+        };
+    }
     process_request.timeout_milliseconds = request.timeout_milliseconds;
     result.process = ProcessRunner::run(process_request);
     if (!result.process.started) {

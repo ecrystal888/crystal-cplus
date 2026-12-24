@@ -16,6 +16,7 @@
 #include <stop_token>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace crystal::ide {
@@ -52,6 +53,7 @@ struct ProcessRequest {
     std::stop_token stop_token{};
     ProcessOutputCallback on_standard_output{};
     ProcessOutputCallback on_standard_error{};
+    std::vector<std::pair<std::string, std::string>> environment_overrides{};
     std::uint32_t timeout_milliseconds{0};
     std::size_t max_output_bytes{16U * 1024U * 1024U};
 };

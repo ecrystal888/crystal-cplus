@@ -43,9 +43,14 @@ enum class DebugOutputStream {
 
 struct DebugLaunchCommand {
     std::filesystem::path executable;
+    // An adapter may reject line-break characters instead of transforming
+    // them when its command transport cannot represent them safely.
     std::vector<std::string> arguments;
     std::filesystem::path working_directory;
     std::vector<std::filesystem::path> source_search_paths;
+    // Regular files are copied beside the staged executable. Names must be
+    // unique and directories are not accepted.
+    std::vector<std::filesystem::path> runtime_files;
     std::string standard_input;
     bool stop_at_entry{true};
     std::uint32_t timeout_milliseconds{30U * 1000U};

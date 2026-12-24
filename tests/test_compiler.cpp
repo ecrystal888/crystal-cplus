@@ -7,8 +7,13 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <stdexcept>
 #include <string>
 #include <vector>
+
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 using crystal::ide::BuildConfiguration;
 using crystal::ide::BuildRequest;
@@ -20,6 +25,41 @@ using crystal::ide::ProgramRunner;
 using crystal::ide::RunRequest;
 
 namespace {
+
+#ifdef _WIN32
+class ScopedEnvironmentVariable final {
+public:
+    explicit ScopedEnvironmentVariable(const wchar_t* name) : name_(name) {
+        const DWORD required = GetEnvironmentVariableW(name, nullptr, 0);
+        if (required == 0 && GetLastError() == ERROR_ENVVAR_NOT_FOUND) {
+            return;
+        }
+        existed_ = true;
+        value_.resize(required);
+        const DWORD length = GetEnvironmentVariableW(
+            name, value_.data(), static_cast<DWORD>(value_.size()));
+        if (length == 0) {
+            existed_ = false;
+            value_.clear();
+        } else {
+            value_.resize(length);
+        }
+    }
+
+    ScopedEnvironmentVariable(const ScopedEnvironmentVariable&) = delete;
+    ScopedEnvironmentVariable& operator=(const ScopedEnvironmentVariable&) = delete;
+
+    ~ScopedEnvironmentVariable() {
+        static_cast<void>(SetEnvironmentVariableW(
+            name_.c_str(), existed_ ? value_.c_str() : nullptr));
+    }
+
+private:
+    std::wstring name_;
+    std::wstring value_;
+    bool existed_{false};
+};
+#endif
 
 std::filesystem::path make_test_directory() {
     const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
@@ -432,6 +472,46 @@ RP_TEST("compiler") {
         == std::string::npos);
     const std::string unicode_debug_bytes = read_file(unicode_debug_output);
     RP_REQUIRE(unicode_debug_bytes.find("crystal-cpp-ide-") == std::string::npos);
+
+#ifdef _WIN32
+    {
+        const std::filesystem::path unicode_temporary_root =
+            directory / L"用户 临时目录";
+        std::filesystem::create_directories(unicode_temporary_root);
+        const ScopedEnvironmentVariable original_temp(L"TEMP");
+        const ScopedEnvironmentVariable original_tmp(L"TMP");
+        RP_REQUIRE(
+            SetEnvironmentVariableW(L"TEMP", unicode_temporary_root.c_str()) != 0);
+        RP_REQUIRE(
+            SetEnvironmentVariableW(L"TMP", unicode_temporary_root.c_str()) != 0);
+        const std::filesystem::path fallback_source =
+            directory / "unicode-temp.cpp";
+        const std::filesystem::path fallback_output =
+            directory / "unicode-temp.exe";
+        write_file(
+            fallback_source,
+            "int main() { return 0; }\n");
+        build_request.source = fallback_source;
+        build_request.output = fallback_output;
+        build_request.configuration = BuildConfiguration::release;
+        build_request.working_directory.clear();
+        const auto fallback_build = CompilerService::build(build_request);
+        if (!fallback_build.success) {
+            throw std::runtime_error(
+                "compiler failed with a non-ASCII temporary root: "
+                + fallback_build.error_message + ": "
+                + fallback_build.process.standard_error);
+        }
+        RP_REQUIRE(std::filesystem::is_regular_file(fallback_output));
+        LinkRequest fallback_link = executable_link;
+        fallback_link.working_directory = adapter_directory;
+        fallback_link.output_name = "unicode-temp-link.exe";
+        const auto fallback_link_result = CompilerService::link(fallback_link);
+        RP_REQUIRE(fallback_link_result.success);
+        RP_REQUIRE(std::filesystem::is_regular_file(
+            adapter_directory / "unicode-temp-link.exe"));
+    }
+#endif
 
     write_file(
         header_directory / "bad_header.h",

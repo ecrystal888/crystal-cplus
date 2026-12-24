@@ -2,7 +2,7 @@
 
 Crystal C++ IDE 是依据现有审查报告、PRD 和开发规则建立的 Windows x64 C/C++ 工作台实现。
 
-当前版本为 `0.3.1`，完成了专家验收路线中的 G0—G3 核心工作：
+当前版本为 `0.4.0-preview`，完成了专家验收路线中的 G0—G3 核心工作，并加入 GDB/MI 适配器与发行包基础：
 
 - Windows 原生进程执行、三个标准流的显式句柄白名单、Job Object 进程树清理；
 - 实时标准流回调、增量标准输入、协作取消、结构化停止原因；
@@ -19,11 +19,11 @@ Crystal C++ IDE 是依据现有审查报告、PRD 和开发规则建立的 Windo
 - 独立 `crystal_application_contracts` 与 `ApplicationPort`，GUI 经 composition root 注入会话适配器，不暴露 compiler/project/toolchain/Win32 类型；
 - GDB 18.1 Unicode 路径验收脚本，验证中文目录/文件名断点、栈帧和编译目录，并固化 ASCII 暂存与 UTF-8 字符集约束；
 - GUI 应用端口具备有界实时输出/输入、任务过载拒绝、独立管理线程边界和真实项目路径语义；
-- 独立 `crystal_debug_contracts`/`DebugPort` 冻结断点、栈帧、变量、单步、停止与调试事件契约（ADR-0013）；
+- `crystal_debug_contracts`/`DebugPort` 与 `crystal_debug` GDB/MI 适配器已覆盖断点、栈帧、变量、求值、继续、单步、停止和事件轮询（ADR-0013/0014）；
 - `crystal_platform::InteractiveProcess` 提供长生命周期 stdin/stdout/stderr、非阻塞读取、退出码和进程树清理（ADR-0014）；
 - 规范化 Windows 路径、SourceMap、显式句柄白名单、Job Object 进程树清理和确定性/可复现 Release。
 
-当前已完成 G4A/G4B 前置，仍不包含 GUI、GDB/MI 会话和自研 C++ 编译器前端。
+这是核心命令行技术预览，尚不包含 GUI、生产调试入口、公开发行签名和自研 C++ 编译器前端。GDB/MI 适配器目前由自动化测试直接验证，尚未接入用户工作流。
 
 ## 许可证
 

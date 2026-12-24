@@ -1,9 +1,37 @@
 #include "crystal/ide/compiler.hpp"
+#include "path_codec.hpp"
+#include "platform_adapter.hpp"
 
 #include <filesystem>
+#include <system_error>
 #include <utility>
 
 namespace crystal::ide {
+
+namespace {
+
+class TemporaryDirectory final {
+public:
+    explicit TemporaryDirectory(std::filesystem::path path)
+        : path_(std::move(path)) {}
+
+    TemporaryDirectory(const TemporaryDirectory&) = delete;
+    TemporaryDirectory& operator=(const TemporaryDirectory&) = delete;
+
+    ~TemporaryDirectory() {
+        std::error_code error;
+        std::filesystem::remove_all(path_, error);
+    }
+
+    [[nodiscard]] const std::filesystem::path& path() const noexcept {
+        return path_;
+    }
+
+private:
+    std::filesystem::path path_;
+};
+
+}  // namespace
 
 std::vector<std::string> CompilerService::target_compile_arguments(
     const std::vector<std::string>& profile_arguments,
@@ -29,6 +57,23 @@ LinkResult CompilerService::link(const LinkRequest& request) {
     }
 
     ProcessRequest link;
+    std::string link_temporary_error;
+    const std::filesystem::path link_temporary_root =
+        platform::create_private_temporary_directory(
+            "crystal-link-", link_temporary_error);
+    if (link_temporary_root.empty()) {
+        result.error_code = ErrorCode::io_error;
+        result.error_message = link_temporary_error;
+        return result;
+    }
+    TemporaryDirectory link_temporary_directory(link_temporary_root);
+    const std::string link_temporary_text =
+        detail::path_utf8(link_temporary_directory.path());
+    link.environment_overrides = {
+        {"TEMP", link_temporary_text},
+        {"TMP", link_temporary_text},
+        {"TMPDIR", link_temporary_text},
+    };
     if (request.output_kind == LinkOutputKind::static_library) {
         const std::filesystem::path archiver = request.toolchain_root / "bin" / "ar.exe";
         if (!std::filesystem::is_regular_file(archiver)) {

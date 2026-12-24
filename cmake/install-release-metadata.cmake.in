@@ -1,0 +1,23 @@
+set(_crystal_install_root "$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}")
+if(_crystal_install_root STREQUAL "")
+    message(FATAL_ERROR "Cannot determine the release install root")
+endif()
+
+find_program(_crystal_powershell NAMES powershell pwsh REQUIRED)
+execute_process(
+    COMMAND
+        "${_crystal_powershell}"
+        -NoProfile
+        -ExecutionPolicy Bypass
+        -File "@CRYSTAL_RELEASE_METADATA_SCRIPT@"
+        -InstallRoot "${_crystal_install_root}"
+        -Version "@CRYSTAL_PACKAGE_VERSION@"
+        -SourceCommit "@CRYSTAL_SOURCE_COMMIT@"
+        -SourceDirty "@CRYSTAL_SOURCE_DIRTY@"
+        -SourceDateEpoch "@CRYSTAL_SOURCE_DATE_EPOCH@"
+        -ComponentManifest "@CRYSTAL_COMPONENT_MANIFEST@"
+    RESULT_VARIABLE _crystal_metadata_result
+)
+if(NOT _crystal_metadata_result EQUAL 0)
+    message(FATAL_ERROR "Release metadata generation failed")
+endif()
