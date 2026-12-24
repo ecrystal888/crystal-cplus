@@ -44,7 +44,6 @@ $certificate = Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\Cur
 if (-not $certificate) {
     throw 'PFX import failed'
 }
-$trustedPreviewThumbprint = $null
 try {
     if (-not $certificate.HasPrivateKey) {
         throw 'signing certificate does not contain a private key'
@@ -55,33 +54,39 @@ try {
         $publicCertificatePath =
             Join-Path $publicPath (Split-Path -Leaf $SelfSignedPublicCertificatePath)
         Export-Certificate -Cert $certificate -FilePath $publicCertificatePath -Type CERT | Out-Null
-        Import-Certificate -FilePath $publicCertificatePath -CertStoreLocation Cert:\CurrentUser\Root | Out-Null
-        $trustedPreviewThumbprint = $certificate.Thumbprint
     }
     $signArguments = @(
         'sign',
         '/sha1', $certificate.Thumbprint,
-        '/fd', 'SHA256',
-        '/tr', $TimestampServer,
-        '/td', 'SHA256',
-        $exePath
+        '/fd', 'SHA256'
     )
+    if (-not $AllowSelfSignedPreview) {
+        $signArguments += @('/tr', $TimestampServer, '/td', 'SHA256')
+    }
+    $signArguments += $exePath
     & $signTool.FullName @signArguments
     if ($LASTEXITCODE -ne 0) {
         throw "signtool failed with exit code $LASTEXITCODE"
     }
     $signature = Get-AuthenticodeSignature -LiteralPath $exePath
-    if ($signature.Status -ne 'Valid') {
+    if ($null -eq $signature.SignerCertificate -or
+        $signature.SignerCertificate.Thumbprint -ne $certificate.Thumbprint) {
+        throw 'Authenticode signer certificate does not match the signing certificate'
+    }
+    if ($AllowSelfSignedPreview) {
+        $previewStatuses = @('Valid', 'NotTrusted', 'UnknownError')
+        if ($previewStatuses -notcontains [string]$signature.Status) {
+            throw "Self-signed preview signature verification failed: $($signature.Status)"
+        }
+        Write-Output "Preview signature verified; trust status: $($signature.Status)"
+    }
+    elseif ($signature.Status -ne 'Valid') {
         throw "Authenticode verification failed: $($signature.Status)"
     }
     Write-Output "Signed executable: $exePath"
     Write-Output "Signer thumbprint: $($certificate.Thumbprint)"
 }
 finally {
-    if ($null -ne $trustedPreviewThumbprint) {
-        Remove-Item -LiteralPath (
-            "Cert:\CurrentUser\Root\$trustedPreviewThumbprint") -Force -ErrorAction SilentlyContinue
-    }
     Remove-Item -LiteralPath (
         "Cert:\CurrentUser\My\$($certificate.Thumbprint)") -Force -ErrorAction SilentlyContinue
 }
