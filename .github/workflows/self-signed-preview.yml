@@ -1,0 +1,114 @@
+name: Crystal C++ IDE self-signed preview
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Preview package version
+        required: true
+        default: 0.4.0-self-signed-preview
+      confirmation:
+        description: Enter SELF_SIGNED_PREVIEW
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  self-signed-preview:
+    runs-on: windows-2025
+    environment: self-signed-preview
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Validate preview request
+        shell: powershell
+        run: |
+          if ('${{ inputs.confirmation }}' -ne 'SELF_SIGNED_PREVIEW') {
+            throw 'Confirmation must be SELF_SIGNED_PREVIEW'
+          }
+          if ('${{ inputs.version }}' -notmatch '^[0-9]+\.[0-9]+\.[0-9]+-self-signed-preview$') {
+            throw 'Version must end with -self-signed-preview'
+          }
+
+      - name: Bootstrap locked toolchain
+        shell: powershell
+        run: |
+          $env:CRYSTAL_ENV_ROOT = "$env:RUNNER_TEMP\crystal-environment"
+          $env:CRYSTAL_DOWNLOAD_ROOT = "$env:RUNNER_TEMP\crystal-downloads"
+          "CRYSTAL_ENV_ROOT=$env:CRYSTAL_ENV_ROOT" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "CRYSTAL_DOWNLOAD_ROOT=$env:CRYSTAL_DOWNLOAD_ROOT" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          ./tools/bootstrap-environment.ps1 -InstallRoot $env:CRYSTAL_ENV_ROOT -DownloadRoot $env:CRYSTAL_DOWNLOAD_ROOT
+
+      - name: Build and test Release
+        shell: powershell
+        run: |
+          . ./scripts/env.ps1
+          cmake --preset windows-x64-release
+          cmake --build --preset windows-x64-release
+          ctest --test-dir build\windows-x64-release -j 2 --output-on-failure
+
+      - name: Sign self-signed preview
+        shell: powershell
+        env:
+          CRYSTAL_PREVIEW_PFX_BASE64: ${{ secrets.CRYSTAL_PREVIEW_PFX_BASE64 }}
+          CRYSTAL_PREVIEW_PFX_PASSWORD: ${{ secrets.CRYSTAL_PREVIEW_PFX_PASSWORD }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          . ./scripts/env.ps1
+          if ([string]::IsNullOrWhiteSpace($env:CRYSTAL_PREVIEW_PFX_BASE64)) {
+            throw 'CRYSTAL_PREVIEW_PFX_BASE64 is required'
+          }
+          $version = '${{ inputs.version }}'
+          $stage = Join-Path 'out\self-signed-preview\stage' "crystal-cpp-ide-core-$version-windows-x64"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          cmake --install build\windows-x64-release --prefix $stage
+          $pfx = Join-Path $env:RUNNER_TEMP 'crystal-preview-signing.pfx'
+          try {
+            [IO.File]::WriteAllBytes(
+              $pfx,
+              [Convert]::FromBase64String($env:CRYSTAL_PREVIEW_PFX_BASE64.Trim()))
+            $env:CRYSTAL_SIGNING_PFX_PASSWORD = [string]$env:CRYSTAL_PREVIEW_PFX_PASSWORD
+            $executable = Join-Path $stage 'bin\crystal-cpp-ide.exe'
+            $rootCertificate = Join-Path $stage 'crystal-local-preview-root.cer'
+            & .\tools\sign-release-executable.ps1 -Executable $executable -PfxPath $pfx -AllowSelfSignedPreview -SelfSignedPublicCertificatePath $rootCertificate
+            @(
+              'SELF-SIGNED PREVIEW - DO NOT PUBLISH AS A TRUSTED RELEASE',
+              '',
+              'This package was signed with a self-signed test certificate.',
+              'Windows does not trust it until crystal-local-preview-root.cer is installed.',
+              'Use only for local testing.'
+            ) | Set-Content -Encoding utf8 (Join-Path $stage 'SELF-SIGNED-PREVIEW.txt')
+          }
+          finally {
+            Remove-Item -LiteralPath $pfx -Force -ErrorAction SilentlyContinue
+          }
+
+      - name: Package self-signed preview
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = '${{ inputs.version }}'
+          $commit = (& git rev-parse HEAD).Trim()
+          $epoch = (& git show -s --format=%ct HEAD).Trim()
+          $stage = Join-Path 'out\self-signed-preview\stage' "crystal-cpp-ide-core-$version-windows-x64"
+          & .\tools\generate-release-metadata.ps1 -InstallRoot $stage -Version $version -SourceCommit $commit -SourceDirty false -SourceDateEpoch $epoch -ComponentManifest config\components.lock.json
+          $archive = Join-Path 'out\self-signed-preview' "crystal-cpp-ide-preview-$version-windows-x64.zip"
+          & .\tools\create-reproducible-zip.ps1 -SourceDirectory $stage -OutputArchive $archive
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash.ToLowerInvariant()
+          [IO.File]::WriteAllText(
+            "$archive.sha256",
+            "$hash  $(Split-Path -Leaf $archive)$([Environment]::NewLine)",
+            (New-Object Text.UTF8Encoding($false)))
+          & .\tools\verify-release-package.ps1 -Archive $archive -RequireCleanSource -ExpectedSourceCommit $commit
+
+      - name: Upload self-signed preview
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: crystal-cpp-ide-self-signed-preview
+          path: |
+            out/self-signed-preview/*.zip
+            out/self-signed-preview/*.sha256
+          if-no-files-found: error

@@ -3,7 +3,9 @@ param(
     [string]$Executable,
     [Parameter(Mandatory = $true)]
     [string]$PfxPath,
-    [string]$TimestampServer = 'http://timestamp.digicert.com'
+    [string]$TimestampServer = 'http://timestamp.digicert.com',
+    [switch]$AllowSelfSignedPreview,
+    [string]$SelfSignedPublicCertificatePath
 )
 
 $ErrorActionPreference = 'Stop'
@@ -14,6 +16,10 @@ $pfx = (Resolve-Path -LiteralPath $PfxPath).Path
 if (-not (Test-Path -LiteralPath $exePath -PathType Leaf) -or
     -not (Test-Path -LiteralPath $pfx -PathType Leaf)) {
     throw 'Signing input file is missing'
+}
+if ($AllowSelfSignedPreview -ne
+    (-not [string]::IsNullOrWhiteSpace($SelfSignedPublicCertificatePath))) {
+    throw 'Self-signed preview requires both the preview switch and public certificate path'
 }
 
 $signTool = Get-Command signtool.exe -ErrorAction SilentlyContinue
@@ -38,6 +44,7 @@ $certificate = Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\Cur
 if (-not $certificate) {
     throw 'PFX import failed'
 }
+$trustedPreviewThumbprint = $null
 try {
     if (-not $certificate.HasPrivateKey) {
         throw 'signing certificate does not contain a private key'
@@ -48,6 +55,15 @@ try {
     )
     if ($codeSigningUsage.Count -eq 0) {
         throw 'signing certificate does not contain the Code Signing EKU 1.3.6.1.5.5.7.3.3'
+    }
+    if ($AllowSelfSignedPreview) {
+        $publicPath = (Resolve-Path -LiteralPath (
+            Split-Path -Parent $SelfSignedPublicCertificatePath)).Path
+        $publicCertificatePath =
+            Join-Path $publicPath (Split-Path -Leaf $SelfSignedPublicCertificatePath)
+        Export-Certificate -Cert $certificate -FilePath $publicCertificatePath -Type CERT | Out-Null
+        Import-Certificate -FilePath $publicCertificatePath -CertStoreLocation Cert:\CurrentUser\Root | Out-Null
+        $trustedPreviewThumbprint = $certificate.Thumbprint
     }
     $signArguments = @(
         'sign',
@@ -69,6 +85,10 @@ try {
     Write-Output "Signer thumbprint: $($certificate.Thumbprint)"
 }
 finally {
+    if ($null -ne $trustedPreviewThumbprint) {
+        Remove-Item -LiteralPath (
+            "Cert:\CurrentUser\Root\$trustedPreviewThumbprint") -Force -ErrorAction SilentlyContinue
+    }
     Remove-Item -LiteralPath (
         "Cert:\CurrentUser\My\$($certificate.Thumbprint)") -Force -ErrorAction SilentlyContinue
 }
