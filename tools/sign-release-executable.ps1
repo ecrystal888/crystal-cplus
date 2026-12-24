@@ -49,11 +49,20 @@ try {
     if (-not $certificate.HasPrivateKey) {
         throw 'signing certificate does not contain a private key'
     }
-    $codeSigningUsage = @(
-        $certificate.EnhancedKeyUsageList |
-            Where-Object { $_.Value -eq '1.3.6.1.5.5.7.3.3' }
-    )
-    if ($codeSigningUsage.Count -eq 0) {
+    $hasCodeSigningUsage = $false
+    foreach ($extension in $certificate.Extensions) {
+        if ($extension.Oid.Value -eq '2.5.29.37') {
+            $usageExtension =
+                [Security.Cryptography.X509Certificates.X509EnhancedKeyUsageExtension]$extension
+            foreach ($usage in $usageExtension.EnhancedKeyUsageList) {
+                if ($usage.Value -eq '1.3.6.1.5.5.7.3.3') {
+                    $hasCodeSigningUsage = $true
+                    break
+                }
+            }
+        }
+    }
+    if (-not $hasCodeSigningUsage) {
         throw 'signing certificate does not contain the Code Signing EKU 1.3.6.1.5.5.7.3.3'
     }
     if ($AllowSelfSignedPreview) {
