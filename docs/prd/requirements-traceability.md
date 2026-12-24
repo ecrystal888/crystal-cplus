@@ -16,7 +16,7 @@
 | CR-DBG-001 | `crystal_debug_contracts`/`DebugPort` 与独立 GDB/MI adapter 已实现（ADR-0013/0014）；尚无生产入口，sidecar 和并发终止未通过发行验收 | `debug` 中文路径端到端、`debug_contract`、architecture 守卫 | prototype |
 | CR-EDU-001 | 尚未实现 | G5 | planned |
 | CR-ECO-001 | 尚未实现 | G5 | planned |
-| CR-REL-002 | ADR-0005、LICENSE/NOTICE、SBOM、签名、远端 CI | 许可证决策已完成；SBOM/许可证索引、签名、安装包合规与远端 CI 待完成 | blocked |
+| CR-REL-002 | ADR-0005、LICENSE/NOTICE、SBOM、许可证索引、可复现包、自签预览、远端 CI | 远端完整 CI 与一键自签预览已通过；正式 CA 签名运行失败，安装/卸载交付物与公开正式发行演练尚未通过 | blocked |
 | CR-REL-003 | `check-components.ps1`、`update-component.ps1`、components manifest | 最新版/来源/时间 JSON、本地或下载包 SHA-256、候选审计记录、捆绑组件、错误哈希拒绝、临时清单提升演练 | verified-local |
 
 本矩阵随功能提交更新；测试入口通过不等于需求完成，必须能够指出直接证据。
