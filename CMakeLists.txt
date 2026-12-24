@@ -11,6 +11,7 @@ include(CTest)
 find_package(Threads REQUIRED)
 
 option(CRYSTAL_ENABLE_WERROR "Treat project warnings as errors" ON)
+option(CRYSTAL_BUILD_GUI "Build the Qt desktop workbench" OFF)
 
 function(crystal_public_library target)
     get_target_property(crystal_target_type ${target} TYPE)
@@ -173,6 +174,40 @@ foreach(crystal_library IN ITEMS
 )
     crystal_configure_warnings(${crystal_library})
 endforeach()
+
+if(CRYSTAL_BUILD_GUI)
+    find_package(Qt6 6.13.0 EXACT REQUIRED COMPONENTS Concurrent Widgets)
+
+    add_library(crystal_gui STATIC
+        src/gui/main_window.cpp
+    )
+    target_compile_features(crystal_gui PUBLIC cxx_std_23)
+    target_include_directories(crystal_gui PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/gui>
+    )
+    target_link_libraries(crystal_gui
+        PUBLIC
+            crystal_application_contracts
+            Qt6::Concurrent
+            Qt6::Widgets
+    )
+    crystal_configure_warnings(crystal_gui)
+
+    add_executable(crystal-cpp-ide-gui WIN32
+        src/gui/main.cpp
+    )
+    target_link_libraries(crystal-cpp-ide-gui PRIVATE
+        crystal_application
+        crystal_gui
+    )
+    target_compile_definitions(crystal-cpp-ide-gui PRIVATE
+        CRYSTAL_VERSION="${PROJECT_VERSION}"
+    )
+    crystal_configure_warnings(crystal-cpp-ide-gui)
+    install(TARGETS crystal-cpp-ide-gui
+        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+    )
+endif()
 
 add_executable(crystal-cpp-ide
     src/cli/build_commands.cpp
