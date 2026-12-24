@@ -39,6 +39,16 @@ if (-not $certificate) {
     throw 'PFX import failed'
 }
 try {
+    if (-not $certificate.HasPrivateKey) {
+        throw 'signing certificate does not contain a private key'
+    }
+    $codeSigningUsage = @(
+        $certificate.EnhancedKeyUsageList |
+            Where-Object { $_.Value -eq '1.3.6.1.5.5.7.3.3' }
+    )
+    if ($codeSigningUsage.Count -eq 0) {
+        throw 'signing certificate does not contain the Code Signing EKU 1.3.6.1.5.5.7.3.3'
+    }
     $signArguments = @(
         'sign',
         '/sha1', $certificate.Thumbprint,
