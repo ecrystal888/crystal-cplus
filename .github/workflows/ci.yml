@@ -78,7 +78,11 @@ jobs:
           if ($first -ne $second) {
             throw "Release archive is not reproducible: $first != $second"
           }
-          ./tools/verify-release-package.ps1 -Archive $archive -RequireCleanSource
+          $commit = (& git rev-parse HEAD).Trim()
+          ./tools/verify-release-package.ps1 -Archive $archive `
+            -RequireCleanSource -ExpectedSourceCommit $commit
+          ./tools/test-release-package-verifier.ps1 `
+            -Archive $archive -ExpectedSourceCommit $commit
 
       - name: Verify installed binary has no development DLL dependency
         shell: powershell
