@@ -12,7 +12,7 @@
 | CR-PROJ-003 | containment、reparse 检查、构建/注册表锁、路径索引、共享 JSON 限制 | 删除源、联接逃逸、锁冲突、索引损坏回退、状态/注册表超限 | verified |
 | CR-REL-001 | 静态 CLI、确定性链接、bootstrap、CI YAML | 两次 Release 哈希、清除开发 PATH | verified-local |
 | CR-ARCH-001 | CMake 分层、纯诊断为独立头、强化 include 守卫、`crystal_application_contracts` 与 `ApplicationPort` | `tools/check-architecture.cmake`、CTest architecture/contract/application | verified-stage |
-| CR-IDE-001 | GUI application contracts/实时流边界已冻结（ADR-0009/0011）；桌面实现尚未开始 | `test_application` 正常/边界/错误、实时输出/输入、独立链接探针 | planned |
+| CR-IDE-001 | 可选 Qt 最小窗口源码切片已加入（默认关闭）；ApplicationPort/实时流边界保持隔离 | 源码架构守卫；Qt 源码包哈希、Qt 6.13 ON 构建与窗口验收仍待完成 | prototype |
 | CR-DBG-001 | `crystal_debug_contracts`/`DebugPort` 与独立 GDB/MI adapter 已实现（ADR-0013/0014）；尚无生产入口，sidecar 和并发终止未通过发行验收 | `debug` 中文路径端到端、`debug_contract`、architecture 守卫 | prototype |
 | CR-EDU-001 | 尚未实现 | G5 | planned |
 | CR-ECO-001 | 尚未实现 | G5 | planned |
