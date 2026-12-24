@@ -257,9 +257,30 @@ install(DIRECTORY include/crystal DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 install(FILES
     LICENSE
     NOTICE
-    README.md
     docs/release/THIRD-PARTY-NOTICES.md
     DESTINATION .
+)
+install(FILES
+    docs/release/CORE-PREVIEW-README.md
+    DESTINATION .
+    RENAME README.md
+)
+install(FILES
+    docs/development.md
+    docs/release/COMPONENT-UPDATES.md
+    DESTINATION docs
+)
+install(DIRECTORY docs/release DESTINATION docs
+    FILES_MATCHING
+        PATTERN "*.md"
+        PATTERN "COMPONENT-UPDATES.md" EXCLUDE
+)
+install(FILES config/components.lock.json DESTINATION config)
+install(FILES
+    tools/bootstrap-environment.ps1
+    tools/check-components.ps1
+    tools/update-component.ps1
+    DESTINATION tools
 )
 install(FILES
     third_party/nlohmann/LICENSE.MIT

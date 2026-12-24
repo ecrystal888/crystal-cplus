@@ -17,6 +17,7 @@
       "name": "mingw-w64",
       "version": "14.0.0",
       "variant": "x86_64 posix-seh ucrt",
+      "officialSource": "https://github.com/mingw-w64/mingw-w64/tags",
       "bundledBy": "gcc"
     },
     {

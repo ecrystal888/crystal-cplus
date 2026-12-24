@@ -40,6 +40,17 @@ $latest['make'] = [regex]::Matches($makePage, 'make-([0-9]+\.[0-9]+(?:\.[0-9]+)?
     Sort-Object { [version]$_ } -Descending |
     Select-Object -First 1
 
+$mingwTags = Invoke-RestMethod -Headers $headers -Uri (
+    'https://api.github.com/repos/mingw-w64/mingw-w64/tags?per_page=100')
+$latest['mingw-w64'] = $mingwTags |
+    ForEach-Object {
+        if ($_.name -match '^v([0-9]+\.[0-9]+\.[0-9]+)$') {
+            $Matches[1]
+        }
+    } |
+    Sort-Object { [version]$_ } -Descending |
+    Select-Object -First 1
+
 $latest['cmake'] = Get-LatestGitHubTag 'Kitware/CMake'
 $latest['ninja'] = Get-LatestGitHubTag 'ninja-build/ninja'
 $latest['git-for-windows'] = Normalize-GitForWindows (Get-LatestGitHubTag 'git-for-windows/git')

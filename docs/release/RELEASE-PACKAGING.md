@@ -27,16 +27,20 @@ twice for the same installed tree must produce the same archive SHA-256.
 
 - `bin/crystal-cpp-ide.exe`;
 - installed C++ headers;
-- `README.md`, `LICENSE`, `NOTICE` and `THIRD-PARTY-NOTICES.md`;
+- package-specific `README.md`, `LICENSE`, `NOTICE` and `THIRD-PARTY-NOTICES.md`;
+- component check/update/bootstrap tools and `config/components.lock.json`;
+- development, component-update and release documentation under `docs/`;
 - `licenses/nlohmann-json/LICENSE.MIT`;
 - `licenses/gcc-runtime/COPYING.RUNTIME`;
 - SPDX 2.3 JSON with file SHA-256 checksums;
 - machine-readable and Markdown license indexes.
 
-`tools/verify-release-package.ps1` verifies archive checksum, archive path
-safety, required files, metadata consistency, file hashes and the executable
-version smoke test. CI additionally passes `-RequireCleanSource`, so a dirty
-working tree cannot be presented as a public release package.
+`tools/verify-release-package.ps1` verifies archive checksum, duplicate and
+unsafe paths, complete actual/index/SBOM file sets, metadata consistency, file
+hashes and the executable version smoke test. CI passes both
+`-RequireCleanSource` and `-ExpectedSourceCommit`; a dirty tree or mismatched
+commit cannot be presented as a public release package. Mutation tests add an
+unindexed file, a duplicate entry and a wrong commit to prove each rejection.
 
 ## Open release controls
 

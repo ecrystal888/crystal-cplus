@@ -31,6 +31,25 @@ function Get-VerifiedArchive($Component) {
     return $archive
 }
 
+function Assert-BundledVersion(
+    [string]$ComponentName,
+    [string]$VersionFile,
+    [string]$Pattern) {
+    $component = Get-Component $ComponentName
+    if (-not (Test-Path -LiteralPath $VersionFile -PathType Leaf)) {
+        throw "Bundled version evidence is missing: $VersionFile"
+    }
+    $text = Get-Content -Raw -Encoding UTF8 -LiteralPath $VersionFile
+    $match = [regex]::Match($text, $Pattern)
+    if (-not $match.Success) {
+        throw "Bundled version evidence does not contain $ComponentName"
+    }
+    $actual = $match.Groups[1].Value
+    if ($actual -ne [string]$component.version) {
+        throw "Unexpected bundled $ComponentName version: expected $($component.version), got $actual"
+    }
+}
+
 New-Item -ItemType Directory -Force -Path $InstallRoot | Out-Null
 
 $gcc = Get-Component 'gcc'
@@ -47,6 +66,10 @@ $gccVersion = & $gccOutput --version | Select-Object -First 1
 if ($gccVersion -notmatch [regex]::Escape($gcc.version)) {
     throw "Unexpected GCC version: $gccVersion"
 }
+$bundleVersionFile = Join-Path $InstallRoot 'mingw64\version_info.txt'
+Assert-BundledVersion 'mingw-w64' $bundleVersionFile '- MinGW-w64\s+([0-9]+(?:\.[0-9]+)+)'
+Assert-BundledVersion 'gdb' $bundleVersionFile '- GDB\s+([0-9]+(?:\.[0-9]+)+)'
+Assert-BundledVersion 'make' $bundleVersionFile '- GNU Make\s+([0-9]+(?:\.[0-9]+)+)'
 
 $cmake = Get-Component 'cmake'
 $cmakeRoot = Join-Path $InstallRoot 'cmake'
