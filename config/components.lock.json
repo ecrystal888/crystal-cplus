@@ -18,6 +18,10 @@
       "version": "14.0.0",
       "variant": "x86_64 posix-seh ucrt",
       "officialSource": "https://github.com/mingw-w64/mingw-w64/tags",
+      "license": "ZPL-2.1 with source-marked Public Domain, BSD, or LGPL exceptions",
+      "licenseSource": "https://github.com/mingw-w64/mingw-w64/blob/9b3dd0125792fe94d16cacdc596dbd42fca1b369/COPYING",
+      "licenseFile": "licenses/mingw-w64/COPYING",
+      "licenseFileSha256": "99a69660981156c21336fdb5661f89341b013c94e4bf9e1c7467b4745718397f",
       "bundledBy": "gcc"
     },
     {

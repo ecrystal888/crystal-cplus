@@ -131,6 +131,7 @@ $licenseIndexComponents = @()
 $knownLicenses = @{
     'nlohmann-json' = 'MIT'
     'gcc' = 'GPL-3.0-or-later'
+    'mingw-w64' = 'ZPL-2.1'
     'qt' = 'NOASSERTION'
 }
 
@@ -200,7 +201,7 @@ foreach ($component in $manifest.components) {
         } elseif ([string]$component.name -eq 'gcc') {
             'The compiler is a build dependency. Standard GCC Runtime Library Exception 3.1 text is bundled at licenses/gcc-runtime/COPYING.RUNTIME.'
         } elseif ([string]$component.name -eq 'mingw-w64') {
-            'May contribute statically linked runtime startup code and Windows import metadata; preserve the exact upstream runtime notices for the locked toolchain.'
+            'Runtime source exceptions are Public Domain, BSD, or LGPL as marked upstream; official v14.0.0 COPYING is bundled at licenses/mingw-w64/COPYING.'
         } elseif ([string]$component.name -eq 'nlohmann-json') {
             'Template source is incorporated into Crystal and its MIT license is bundled at licenses/nlohmann-json/LICENSE.MIT.'
         } else {

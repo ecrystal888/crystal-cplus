@@ -95,6 +95,7 @@ try {
         'tools/verify-git-version.ps1',
         'licenses/nlohmann-json/LICENSE.MIT',
         'licenses/gcc-runtime/COPYING.RUNTIME',
+        'licenses/mingw-w64/COPYING',
         'SBOM.spdx.json',
         'LICENSE-INDEX.json',
         'LICENSE-INDEX.md'

@@ -32,6 +32,7 @@ twice for the same installed tree must produce the same archive SHA-256.
 - development, component-update and release documentation under `docs/`;
 - `licenses/nlohmann-json/LICENSE.MIT`;
 - `licenses/gcc-runtime/COPYING.RUNTIME`;
+- `licenses/mingw-w64/COPYING`;
 - SPDX 2.3 JSON with file SHA-256 checksums;
 - machine-readable and Markdown license indexes.
 
@@ -46,9 +47,8 @@ unindexed file, a duplicate entry and a wrong commit to prove each rejection.
 
 The generated index deliberately records unresolved distribution facts:
 
-- exact MinGW-w64 runtime notice material supplied by the locked toolchain
-  must be retained in the final public release package; the standard GCC
-  Runtime Library Exception 3.1 text is already included verbatim;
+- GCC Runtime Library Exception 3.1 and the official MinGW-w64 v14.0.0
+  ZPL/PDS/BSD/LGPL notice file are included verbatim;
 - Qt is not present in this core preview and requires a verified official
   source archive SHA-256 before integration;
 - production code signing, remote CI execution and product-level Qt GUI

@@ -19,6 +19,12 @@ Runtime Library Exception, version 3.1, is supplied verbatim at
 `licenses/gcc-runtime/COPYING.RUNTIME`. The project license text is supplied
 as `LICENSE`.
 
+The package also contains the official MinGW-w64 v14.0.0 `COPYING` file at
+`licenses/mingw-w64/COPYING`. Its Zope Public License 2.1 terms cover the
+toolchain except source-marked Public Domain, BSD, or LGPL portions. The
+retained file SHA-256 is
+`99a69660981156c21336fdb5661f89341b013c94e4bf9e1c7467b4745718397f`.
+
 ## Build and verification tools
 
 GDB, CMake, Ninja, Git, GitHub CLI, GitHub MCP Server and Python are build or

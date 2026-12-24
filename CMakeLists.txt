@@ -291,6 +291,10 @@ install(FILES
     licenses/gcc-runtime/COPYING.RUNTIME
     DESTINATION licenses/gcc-runtime
 )
+install(FILES
+    licenses/mingw-w64/COPYING
+    DESTINATION licenses/mingw-w64
+)
 install(SCRIPT "${CMAKE_BINARY_DIR}/install-release-metadata.cmake")
 
 if(BUILD_TESTING)
