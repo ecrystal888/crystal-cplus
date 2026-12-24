@@ -13,6 +13,12 @@ push, or publish a GitHub Release.
 - a Windows runner containing signtool.exe and access to the timestamp server
   configured by sign-release-executable.ps1.
 
+The workflow also accepts one environment secret named CRYSTAL_CPLUS. Its
+value can be a Base64 PFX for an empty-password certificate, JSON with
+pfxBase64 and password fields, or Base64-encoded JSON with the same fields.
+Secret contents are parsed only inside the runner process and are never
+printed.
+
 The private key and password are never written to the repository. The workflow
 decodes the PFX into the runner temporary directory, imports it into the
 runner account certificate store, signs the installed executable, verifies

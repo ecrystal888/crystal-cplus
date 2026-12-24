@@ -9,9 +9,6 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
-if ([string]::IsNullOrWhiteSpace($env:CRYSTAL_SIGNING_PFX_PASSWORD)) {
-    throw 'CRYSTAL_SIGNING_PFX_PASSWORD is required'
-}
 $exePath = (Resolve-Path -LiteralPath $Executable).Path
 $pfx = (Resolve-Path -LiteralPath $PfxPath).Path
 if (-not (Test-Path -LiteralPath $exePath -PathType Leaf) -or
@@ -33,7 +30,10 @@ if (-not $signTool) {
 }
 
 Import-Module PKI
-$securePassword = ConvertTo-SecureString $env:CRYSTAL_SIGNING_PFX_PASSWORD -AsPlainText -Force
+$securePassword = New-Object Security.SecureString
+if (-not [string]::IsNullOrEmpty($env:CRYSTAL_SIGNING_PFX_PASSWORD)) {
+    $securePassword = ConvertTo-SecureString $env:CRYSTAL_SIGNING_PFX_PASSWORD -AsPlainText -Force
+}
 $certificate = Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password $securePassword
 if (-not $certificate) {
     throw 'PFX import failed'

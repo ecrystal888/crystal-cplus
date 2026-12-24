@@ -69,12 +69,43 @@ jobs:
         env:
           CRYSTAL_SIGNING_PFX_BASE64: ${{ secrets.CRYSTAL_SIGNING_PFX_BASE64 }}
           CRYSTAL_SIGNING_PFX_PASSWORD: ${{ secrets.CRYSTAL_SIGNING_PFX_PASSWORD }}
+          CRYSTAL_SIGNING_MATERIAL: ${{ secrets.CRYSTAL_CPLUS }}
         run: |
           $ErrorActionPreference = 'Stop'
           . ./scripts/env.ps1
-          if ([string]::IsNullOrWhiteSpace($env:CRYSTAL_SIGNING_PFX_BASE64) -or
-              [string]::IsNullOrWhiteSpace($env:CRYSTAL_SIGNING_PFX_PASSWORD)) {
-            throw 'Production signing certificate secrets are required'
+          $pfxBytes = $null
+          $password = [string]$env:CRYSTAL_SIGNING_PFX_PASSWORD
+          if (-not [string]::IsNullOrWhiteSpace($env:CRYSTAL_SIGNING_PFX_BASE64)) {
+            $pfxBytes = [Convert]::FromBase64String(
+              $env:CRYSTAL_SIGNING_PFX_BASE64.Trim())
+          } elseif (-not [string]::IsNullOrWhiteSpace($env:CRYSTAL_SIGNING_MATERIAL)) {
+            $material = $env:CRYSTAL_SIGNING_MATERIAL.Trim()
+            $jsonText = $null
+            if ($material.StartsWith('{')) {
+              $jsonText = $material
+            } else {
+              $decoded = [Convert]::FromBase64String($material)
+              $decodedText = [Text.Encoding]::UTF8.GetString($decoded).TrimStart([char]0xFEFF)
+              if ($decodedText.StartsWith('{')) {
+                $jsonText = $decodedText
+              } else {
+                $pfxBytes = $decoded
+              }
+            }
+            if ($null -ne $jsonText) {
+              $materialData = $jsonText | ConvertFrom-Json
+              if (-not ($materialData.PSObject.Properties.Name -contains 'pfxBase64')) {
+                throw 'CRYSTAL_CPLUS JSON does not contain pfxBase64'
+              }
+              $pfxBytes = [Convert]::FromBase64String(
+                ([string]$materialData.pfxBase64).Trim())
+              if ($materialData.PSObject.Properties.Name -contains 'password') {
+                $password = [string]$materialData.password
+              }
+            }
+          }
+          if ($null -eq $pfxBytes -or $pfxBytes.Length -eq 0) {
+            throw 'A signing PFX secret is required'
           }
           $version = '${{ inputs.version }}'
           $stage = Join-Path 'out\public\stage' "crystal-cpp-ide-core-$version-windows-x64"
@@ -82,10 +113,9 @@ jobs:
           cmake --install build\windows-x64-release --prefix $stage
           $pfx = Join-Path $env:RUNNER_TEMP 'crystal-signing.pfx'
           try {
-            [IO.File]::WriteAllBytes(
-              $pfx,
-              [Convert]::FromBase64String($env:CRYSTAL_SIGNING_PFX_BASE64))
+            [IO.File]::WriteAllBytes($pfx, $pfxBytes)
             $executable = Join-Path $stage 'bin\crystal-cpp-ide.exe'
+            $env:CRYSTAL_SIGNING_PFX_PASSWORD = $password
             & .\tools\sign-release-executable.ps1 -Executable $executable -PfxPath $pfx
           }
           finally {
