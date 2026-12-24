@@ -21,7 +21,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass `
   -DownloadRoot .\downloads
 ```
 
-脚本会按清单校验 SHA-256 后安装 GCC/MinGW、CMake 和 Ninja，不在构建期间自动下载。
+脚本会按清单校验 SHA-256 后安装 GCC/MinGW、CMake 和 Ninja，并核验锁定的父包捆绑版本与现有 Git 版本；不在构建期间自动下载，也不通过注册表或系统 PATH 安装 Git。Git 版本不一致时引导失败，需按手动更新流程放置清单指定版本。
 
 ## 进入开发环境
 
@@ -152,13 +152,15 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass `
 
 命令下载并验证 SHA-256，生成带 `pending-validation` 标记的候选清单和包含旧版本、新版本、URL、哈希及本地包路径的 `update-record.json`。已有可信下载包时可增加 `-PackageFile <路径>`，更新器会复制到候选目录后按同一哈希校验。
 
+默认要求版本与官方最新版检查一致，且来源主机必须已是该组件清单中的官方主机。只有兼容性或研究任务明确需要时才能使用 `-AllowNonLatest` 或 `-AllowCustomSource`。下载默认最多 2 GiB、总时限 10 分钟，并验证重定向终点；可用 `-MaxDownloadBytes` 调整上限。
+
 随其他包捆绑的组件不单独下载。GCC 更新必须增加 `-IncludeBundled`，更新器会从已校验父包的 `mingw64/version_info.txt` 提取并证明 GDB、Make 和 MinGW-w64 的真实版本，再把这些条目与父包放入同一候选：
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass `
   -File .\tools\update-component.ps1 `
   -Name gcc `
-  -Version 99.0.0 `
+  -Version <官方最新归档版本> `
   -OfficialSource https://gcc.gnu.org/releases.html `
   -PackageSource <WinLibs 官方归档 URL> `
   -PackageSha256 <归档 SHA-256> `

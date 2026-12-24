@@ -109,4 +109,8 @@ if ($ninjaVersion -ne $ninja.version) {
     throw "Unexpected Ninja version: $ninjaVersion"
 }
 
+$gitVerifier = Join-Path $PSScriptRoot 'verify-git-version.ps1'
+$resolvedManifest = (Resolve-Path -LiteralPath $Manifest).Path
+& $gitVerifier -Manifest $resolvedManifest
+
 Write-Host "Environment ready at $InstallRoot"

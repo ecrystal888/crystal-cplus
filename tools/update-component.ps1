@@ -24,6 +24,15 @@ param(
     [Parameter(Mandatory = $false, ParameterSetName = 'Prepare')]
     [switch]$IncludeBundled,
 
+    [Parameter(Mandatory = $false, ParameterSetName = 'Prepare')]
+    [switch]$AllowCustomSource,
+
+    [Parameter(Mandatory = $false, ParameterSetName = 'Prepare')]
+    [switch]$AllowNonLatest,
+
+    [Parameter(Mandatory = $false, ParameterSetName = 'Prepare')]
+    [long]$MaxDownloadBytes = 2GB,
+
     [Parameter(Mandatory = $true, ParameterSetName = 'Promote')]
     [switch]$Promote,
 
@@ -68,6 +77,132 @@ function Get-HttpsUri([string]$Value, [string]$Label) {
         throw "$Label must be an absolute HTTPS URL: $Value"
     }
     return $uri
+}
+
+function Get-HostSet($Component) {
+    $hosts = @()
+    foreach ($property in @('officialSource', 'packageSource')) {
+        if ($Component.PSObject.Properties.Name -contains $property) {
+            $value = [string]$Component.$property
+            if (-not [string]::IsNullOrWhiteSpace($value)) {
+                $uri = $null
+                if ([Uri]::TryCreate($value, [UriKind]::Absolute, [ref]$uri)) {
+                    $hosts += $uri.Host.ToLowerInvariant()
+                }
+            }
+        }
+    }
+    return @($hosts | Sort-Object -Unique)
+}
+
+function Assert-LatestVersion(
+    [string]$ComponentName,
+    [string]$RequestedVersion,
+    [string]$ManifestPath) {
+    $checker = Join-Path $PSScriptRoot 'check-components.ps1'
+    $raw = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $checker -Manifest $ManifestPath -Component $ComponentName -Json
+    $parsed = ConvertFrom-Json -InputObject (($raw | Out-String).Trim())
+    $row = @($parsed.components | Where-Object name -eq $ComponentName) |
+        Select-Object -First 1
+    if (-not $row) {
+        throw "Checker did not report component: $ComponentName"
+    }
+    $latest = [string]$row.latest
+    $isLatest = if ($ComponentName -eq 'gcc') {
+        $RequestedVersion -eq $latest -or
+        $RequestedVersion.StartsWith($latest + '.')
+    } else {
+        $RequestedVersion -eq $latest
+    }
+    if (-not $isLatest) {
+        throw "$ComponentName $RequestedVersion is not the latest official version $latest; use -AllowNonLatest explicitly"
+    }
+}
+
+function Invoke-BoundedDownload(
+    [string]$Source,
+    [string]$Destination,
+    [long]$MaximumBytes,
+    [string[]]$AllowedHosts,
+    [bool]$AllowCustomRedirect) {
+    Add-Type -AssemblyName System.Net.Http
+    $handler = [Net.Http.HttpClientHandler]::new()
+    $handler.AllowAutoRedirect = $true
+    $client = [Net.Http.HttpClient]::new($handler)
+    $client.Timeout = [TimeSpan]::FromMinutes(10)
+    $client.DefaultRequestHeaders.UserAgent.ParseAdd(
+        'Crystal-Cpp-IDE-Component-Updater/1')
+    $cancellation = [Threading.CancellationTokenSource]::new(
+        [TimeSpan]::FromMinutes(10))
+    try {
+        $request = [Net.Http.HttpRequestMessage]::new(
+            [Net.Http.HttpMethod]::Get,
+            ([Uri]$Source))
+        $response = $client.SendAsync(
+            $request,
+            [Net.Http.HttpCompletionOption]::ResponseHeadersRead,
+            $cancellation.Token).GetAwaiter().GetResult()
+        try {
+            [void]$response.EnsureSuccessStatusCode()
+            $finalUri = $response.RequestMessage.RequestUri
+            $redirectHosts = @(
+                'release-assets.githubusercontent.com',
+                'objects.githubusercontent.com'
+            )
+            if (-not $AllowCustomRedirect -and
+                ($AllowedHosts -notcontains $finalUri.Host.ToLowerInvariant()) -and
+                ($redirectHosts -notcontains $finalUri.Host.ToLowerInvariant())) {
+                throw "Download redirected to an unapproved host: $($finalUri.Host)"
+            }
+            $contentLength = $response.Content.Headers.ContentLength
+            if ($null -ne $contentLength -and
+                [long]$contentLength -gt $MaximumBytes) {
+                throw 'Remote package exceeds the configured download size limit'
+            }
+            $input = $response.Content.ReadAsStreamAsync().GetAwaiter().GetResult()
+            try {
+                $output = [IO.File]::Open(
+                    $Destination,
+                    [IO.FileMode]::CreateNew,
+                    [IO.FileAccess]::Write,
+                    [IO.FileShare]::None)
+                try {
+                    $buffer = New-Object byte[] (64 * 1024)
+                    $total = [long]0
+                    while ($true) {
+                        $count = $input.ReadAsync(
+                            $buffer,
+                            0,
+                            $buffer.Length,
+                            $cancellation.Token).GetAwaiter().GetResult()
+                        if ($count -le 0) {
+                            break
+                        }
+                        $total += $count
+                        if ($total -gt $MaximumBytes) {
+                            throw 'Downloaded package exceeds the configured size limit'
+                        }
+                        $output.Write($buffer, 0, $count)
+                    }
+                }
+                finally {
+                    $output.Dispose()
+                }
+            }
+            finally {
+                $input.Dispose()
+            }
+        }
+        finally {
+            $response.Dispose()
+            $request.Dispose()
+        }
+    }
+    finally {
+        $cancellation.Dispose()
+        $client.Dispose()
+        $handler.Dispose()
+    }
 }
 
 function Write-Manifest([string]$Path, $ManifestData) {
@@ -156,6 +291,19 @@ if ($PSCmdlet.ParameterSetName -eq 'Prepare') {
     if (-not $component) {
         throw "Component is not present in the manifest: $Name"
     }
+    if ($MaxDownloadBytes -lt 1024 -or $MaxDownloadBytes -gt 8GB) {
+        throw 'MaxDownloadBytes must be between 1 KiB and 8 GiB'
+    }
+    $officialUri = Get-HttpsUri $OfficialSource 'OfficialSource'
+    $allowedHosts = Get-HostSet $component
+    if (-not $AllowCustomSource -and
+        $allowedHosts -notcontains $officialUri.Host.ToLowerInvariant()) {
+        throw "OfficialSource host is not approved for $Name; use -AllowCustomSource explicitly"
+    }
+    if (-not $AllowNonLatest -and
+        -not ($component.PSObject.Properties.Name -contains 'bundledBy')) {
+        Assert-LatestVersion $Name $Version $loaded.Path
+    }
     $oldVersion = [string]$component.version
     $currentlyBundled = $component.PSObject.Properties.Name -contains 'bundledBy'
     if ($component.PSObject.Properties.Name -contains 'bundledBy' -and
@@ -212,6 +360,10 @@ if ($PSCmdlet.ParameterSetName -eq 'Prepare') {
             throw 'PackageSha256 must contain exactly 64 hexadecimal characters'
         }
         $packageUri = Get-HttpsUri $PackageSource 'PackageSource'
+        if (-not $AllowCustomSource -and
+            $allowedHosts -notcontains $packageUri.Host.ToLowerInvariant()) {
+            throw "PackageSource host is not approved for $Name; use -AllowCustomSource explicitly"
+        }
         $packageName = [Uri]::UnescapeDataString(
             [IO.Path]::GetFileName($packageUri.AbsolutePath))
         if ($packageName -notmatch '^[A-Za-z0-9][A-Za-z0-9._+-]*$') {
@@ -226,12 +378,15 @@ if ($PSCmdlet.ParameterSetName -eq 'Prepare') {
             if (-not (Test-Path -LiteralPath $sourcePackage -PathType Leaf)) {
                 throw "PackageFile is not a file: $sourcePackage"
             }
+            if ((Get-Item -LiteralPath $sourcePackage).Length -gt $MaxDownloadBytes) {
+                throw 'Local package exceeds the configured size limit'
+            }
             Copy-Item -LiteralPath $sourcePackage -Destination $candidatePackage
         } else {
             $partial = $candidatePackage + '.partial'
             Write-Host "Downloading $Name $Version from $PackageSource..."
             try {
-                Invoke-WebRequest -UseBasicParsing -Uri $PackageSource -OutFile $partial
+                Invoke-BoundedDownload $PackageSource $partial $MaxDownloadBytes $allowedHosts ([bool]$AllowCustomSource)
                 Move-Item -LiteralPath $partial -Destination $candidatePackage
             }
             finally {

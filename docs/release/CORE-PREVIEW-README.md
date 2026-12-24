@@ -8,8 +8,8 @@ does not expose a production debug workflow.
 
 - bin/crystal-cpp-ide.exe
 - C++ headers under include/crystal/ide
-- component check, candidate update, and isolated bootstrap scripts under
-  tools/
+- component check, candidate update, Git lock verification, and isolated
+  bootstrap scripts under tools/
 - config/components.lock.json
 - project and component documentation under docs/
 - GPLv3, third-party notices, GCC Runtime Library Exception 3.1, SPDX 2.3 SBOM,

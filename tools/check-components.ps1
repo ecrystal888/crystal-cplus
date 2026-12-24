@@ -1,6 +1,7 @@
 param(
     [string]$Manifest = (Join-Path $PSScriptRoot '..\config\components.lock.json'),
-    [switch]$Json
+    [switch]$Json,
+    [string]$Component
 )
 
 $ErrorActionPreference = 'Stop'
@@ -80,30 +81,37 @@ $qtVersions = [regex]::Matches($qtPage, 'href="qt6_([0-9]{3,4})/"') |
     Sort-Object { [version]$_ } -Descending
 $latest['qt'] = $qtVersions | Select-Object -First 1
 
-$rows = foreach ($component in $componentData.components) {
-    if (-not $latest.ContainsKey($component.name)) {
+$rows = foreach ($manifestComponent in $componentData.components) {
+    if (-not [string]::IsNullOrWhiteSpace($Component) -and
+        $manifestComponent.name -ne $Component) {
         continue
     }
-    $current = [string]$component.version
-    $available = [string]$latest[$component.name]
-    $isGcc = $component.name -eq 'gcc'
+    if (-not $latest.ContainsKey($manifestComponent.name)) {
+        continue
+    }
+    $current = [string]$manifestComponent.version
+    $available = [string]$latest[$manifestComponent.name]
+    $isGcc = $manifestComponent.name -eq 'gcc'
     $upToDate = if ($isGcc) {
         $current.StartsWith($available + '.')
     } else {
         $current -eq $available
     }
     [pscustomobject]@{
-        Component = $component.name
+        Component = $manifestComponent.name
         Current = $current
         Latest = $available
         Status = if ($upToDate) { 'current' } else { 'OUTDATED' }
-        Source = if ($component.PSObject.Properties.Name -contains 'packageSource') {
-            [string]$component.packageSource
+        Source = if ($manifestComponent.PSObject.Properties.Name -contains 'packageSource') {
+            [string]$manifestComponent.packageSource
         } else {
-            [string]$component.officialSource
+            [string]$manifestComponent.officialSource
         }
         CheckedAt = $checkedAt
     }
+}
+if (@($rows).Count -eq 0) {
+    throw "Component is not present in the manifest or checker: $Component"
 }
 
 if ($Json) {

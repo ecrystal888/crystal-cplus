@@ -92,6 +92,7 @@ try {
         'tools/bootstrap-environment.ps1',
         'tools/check-components.ps1',
         'tools/update-component.ps1',
+        'tools/verify-git-version.ps1',
         'licenses/nlohmann-json/LICENSE.MIT',
         'licenses/gcc-runtime/COPYING.RUNTIME',
         'SBOM.spdx.json',

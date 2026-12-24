@@ -85,6 +85,7 @@ try {
         '-PackageSource', 'https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-win.zip',
         '-PackageSha256', $fakeHash,
         '-PackageFile', $fakePackage,
+        '-AllowNonLatest',
         '-OutputRoot', $candidateRoot
     )
     if ((Invoke-Updater $prepareArguments) -ne 0) {
@@ -133,10 +134,43 @@ try {
         '-PackageSource', 'https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-win.zip',
         '-PackageSha256', ('0' * 64),
         '-PackageFile', $fakePackage,
+        '-AllowNonLatest',
         '-OutputRoot', $mismatchRoot
     )
     if ((Invoke-Updater $mismatchArguments -SuppressError) -eq 0) {
         throw 'SHA-256 mismatch was accepted'
+    }
+
+    $unapprovedHostArguments = @(
+        '-Name', 'ninja',
+        '-Version', '1.13.2',
+        '-OfficialSource', 'https://github.com/ninja-build/ninja/releases/tag/v1.13.2',
+        '-PackageSource', 'https://example.invalid/ninja-win.zip',
+        '-PackageSha256', $fakeHash,
+        '-PackageFile', $fakePackage,
+        '-AllowNonLatest',
+        '-OutputRoot', (Join-Path $testRoot 'unapproved-host')
+    )
+    if ((Invoke-Updater $unapprovedHostArguments -SuppressError) -eq 0) {
+        throw 'An unapproved package host was accepted'
+    }
+
+    $oversizedPackage = Join-Path $testRoot 'oversized.zip'
+    [IO.File]::WriteAllBytes($oversizedPackage, (New-Object byte[] 2048))
+    $oversizedHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $oversizedPackage).Hash.ToLowerInvariant()
+    $oversizedArguments = @(
+        '-Name', 'ninja',
+        '-Version', '1.13.2',
+        '-OfficialSource', 'https://github.com/ninja-build/ninja/releases/tag/v1.13.2',
+        '-PackageSource', 'https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-win.zip',
+        '-PackageSha256', $oversizedHash,
+        '-PackageFile', $oversizedPackage,
+        '-AllowNonLatest',
+        '-MaxDownloadBytes', '1024',
+        '-OutputRoot', (Join-Path $testRoot 'oversized-output')
+    )
+    if ((Invoke-Updater $oversizedArguments -SuppressError) -eq 0) {
+        throw 'A package over the configured size limit was accepted'
     }
 
     $unsupportedBundleArguments = @(
@@ -162,6 +196,8 @@ try {
         '-PackageSha256', $bundleHash,
         '-PackageFile', $bundlePackage,
         '-IncludeBundled',
+        '-AllowNonLatest',
+        '-AllowCustomSource',
         '-OutputRoot', $bundleRoot
     )
     if ((Invoke-Updater $bundleArguments) -ne 0) {

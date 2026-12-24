@@ -23,6 +23,12 @@ source, archive URL, and SHA-256:
 Add -PackageFile with an already downloaded archive to work offline. The
 archive is copied and hashed again before a candidate is accepted.
 
+By default the requested version must match the latest official check and the
+source host must match the approved official or package hosts for the
+component. -AllowNonLatest and -AllowCustomSource are explicit overrides for
+documented compatibility work. Downloads are limited to 2 GiB by default,
+have a ten minute overall deadline, and must not redirect to unapproved hosts.
+
 The result is written under out/component-updates by default and contains:
 
 - components.lock.json marked pending-validation
@@ -37,7 +43,7 @@ GDB, Make, and MinGW-w64 are not updated independently. Updating GCC requires
 -IncludeBundled. The updater extracts mingw64/version_info.txt from the
 hash-verified GCC archive and records all bundled versions in one candidate:
 
-    powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\update-component.ps1 -Name gcc -Version 99.0.0 -OfficialSource https://gcc.gnu.org/releases.html -PackageSource REPLACE_WITH_OFFICIAL_ARCHIVE_URL -PackageSha256 REPLACE_WITH_64_HEX_SHA256 -PackageFile path\to\verified-archive.7z -IncludeBundled
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\update-component.ps1 -Name gcc -Version REPLACE_WITH_LATEST_ARCHIVE_VERSION -OfficialSource https://gcc.gnu.org/releases.html -PackageSource REPLACE_WITH_OFFICIAL_ARCHIVE_URL -PackageSha256 REPLACE_WITH_64_HEX_SHA256 -PackageFile path\to\verified-archive.7z -IncludeBundled
 
 Attempts to change a bundled version without its verified parent archive are
 rejected.
