@@ -335,6 +335,20 @@ if(BUILD_TESTING)
     )
     crystal_configure_warnings(debug-contract-probe)
 
+    add_executable(parser-fuzz-probe
+        tests/parser_fuzz_probe.cpp
+    )
+    target_link_libraries(parser-fuzz-probe PRIVATE
+        crystal_workbench
+        crystal_debug
+    )
+    target_include_directories(parser-fuzz-probe PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/debug
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/workbench
+        ${CMAKE_CURRENT_SOURCE_DIR}/third_party/nlohmann/single_include
+    )
+    crystal_configure_warnings(parser-fuzz-probe)
+
     file(TO_CMAKE_PATH "${CRYSTAL_MINGW_ROOT}" CRYSTAL_TEST_MINGW_ROOT_NORMALIZED)
     add_executable(workbench-tests
         tests/test_application.cpp
@@ -414,6 +428,15 @@ if(BUILD_TESTING)
                     -File ${CMAKE_SOURCE_DIR}/tools/test-component-updater.ps1
             )
             set_tests_properties(component_update PROPERTIES TIMEOUT 60)
+            add_test(
+                NAME parser_fuzz_smoke
+                COMMAND ${CRYSTAL_POWERSHELL_EXECUTABLE}
+                    -NoProfile
+                    -ExecutionPolicy Bypass
+                    -File ${CMAKE_SOURCE_DIR}/tools/run-parser-fuzz-smoke.ps1
+                    -ProbePath $<TARGET_FILE:parser-fuzz-probe>
+            )
+            set_tests_properties(parser_fuzz_smoke PROPERTIES TIMEOUT 120)
         endif()
     endif()
 endif()
