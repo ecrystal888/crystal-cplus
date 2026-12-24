@@ -21,6 +21,20 @@ if ($LASTEXITCODE -ne 0) {
     throw "GitHub CLI 未登录。请先运行：& '$ghPath' auth login"
 }
 
+function Remove-PreviewCertificates {
+    param([Parameter(Mandatory = $true)][string]$StorePath)
+    $removed = 0
+    $certificates = @(
+        Get-ChildItem -LiteralPath $StorePath -ErrorAction SilentlyContinue |
+            Where-Object { $_.Subject -eq 'CN=Crystal Cpp IDE Self Signed Preview' }
+    )
+    foreach ($previewCertificate in $certificates) {
+        Remove-Item -LiteralPath "$StorePath\$($previewCertificate.Thumbprint)" -Force -ErrorAction Stop
+        $removed++
+    }
+    return $removed
+}
+
 Write-Host '[1/7] 创建独立的自签预览环境...'
 $environmentPayload = [ordered]@{
     deployment_branch_policy = [ordered]@{
@@ -44,8 +58,10 @@ finally {
     Remove-Item -LiteralPath $environmentJson -Force -ErrorAction SilentlyContinue
 }
 
-Write-Host '[2/7] 在本机生成全新的自签代码签名证书...'
+Write-Host '[2/7] 清理旧测试证书并生成全新的自签代码签名证书...'
+$removedPrivateCertificates = Remove-PreviewCertificates -StorePath 'Cert:\CurrentUser\My'
 $certificate = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=Crystal Cpp IDE Self Signed Preview' -FriendlyName 'Crystal Cpp IDE Self Signed Preview' -CertStoreLocation 'Cert:\CurrentUser\My' -KeyExportPolicy Exportable -NotAfter (Get-Date).AddDays(30)
+$certificateThumbprint = $certificate.Thumbprint
 $securePassword = New-Object Security.SecureString
 $randomPassword = [Guid]::NewGuid().ToString('N') + [Guid]::NewGuid().ToString('N')
 foreach ($character in $randomPassword.ToCharArray()) {
@@ -57,10 +73,15 @@ $outputRoot = Join-Path (Resolve-Path '.').Path 'out\self-signed-preview\local-c
 New-Item -ItemType Directory -Force -Path $outputRoot | Out-Null
 $pfxPath = Join-Path $outputRoot 'crystal-local-preview.pfx'
 $rootPath = Join-Path $outputRoot 'crystal-local-preview-root.cer'
-Export-PfxCertificate -Cert $certificate -FilePath $pfxPath -Password $securePassword -ChainOption EndEntityCertOnly | Out-Null
-Export-Certificate -Cert $certificate -FilePath $rootPath -Type CERT | Out-Null
+try {
+    Export-PfxCertificate -Cert $certificate -FilePath $pfxPath -Password $securePassword -ChainOption EndEntityCertOnly | Out-Null
+    Export-Certificate -Cert $certificate -FilePath $rootPath -Type CERT | Out-Null
+}
+finally {
+    Remove-Item -LiteralPath "Cert:\CurrentUser\My\$certificateThumbprint" -Force -ErrorAction SilentlyContinue
+}
 
-Write-Host '[3/7] 保留测试根证书，无需修改本机信任设置...'
+Write-Host "[3/7] 已清理 $removedPrivateCertificates 个旧私钥证书；当前测试证书已从本机私钥库移除，无需修改本机信任设置..."
 
 Write-Host '[4/7] 上传仅供自签预览使用的独立 Secret...'
 $pfxBase64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes($pfxPath))
