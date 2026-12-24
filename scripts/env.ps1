@@ -21,7 +21,16 @@ $crystalCmake = if ($env:CRYSTAL_CMAKE_ROOT) {
 } else {
     'O:\environment\cmake'
 }
-$crystalGit = if ($env:CRYSTAL_GIT_ROOT) { $env:CRYSTAL_GIT_ROOT } else { 'O:\environment\git' }
+$crystalGit = if ($env:CRYSTAL_GIT_ROOT) {
+    $env:CRYSTAL_GIT_ROOT
+} elseif ($env:CRYSTAL_ENV_ROOT -and
+          (Test-Path -LiteralPath (Join-Path $env:CRYSTAL_ENV_ROOT 'git'))) {
+    Join-Path $env:CRYSTAL_ENV_ROOT 'git'
+} elseif (Test-Path -LiteralPath 'O:\environment\git') {
+    'O:\environment\git'
+} else {
+    ''
+}
 $crystalGh = if ($env:CRYSTAL_GH_ROOT) {
     $env:CRYSTAL_GH_ROOT
 } elseif ($env:CRYSTAL_ENV_ROOT -and
@@ -61,7 +70,8 @@ if (-not [string]::IsNullOrWhiteSpace($crystalGh) -and
     (Test-Path -LiteralPath (Join-Path $crystalGh 'bin'))) {
     $prepend += (Join-Path $crystalGh 'bin')
 }
-if (Test-Path -LiteralPath (Join-Path $crystalGit 'cmd')) {
+if (-not [string]::IsNullOrWhiteSpace($crystalGit) -and
+    (Test-Path -LiteralPath (Join-Path $crystalGit 'cmd'))) {
     $prepend += (Join-Path $crystalGit 'cmd')
 }
 $env:PATH = (($prepend -join ';') + ';' + $env:PATH)
