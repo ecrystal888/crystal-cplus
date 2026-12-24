@@ -152,17 +152,20 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass `
 
 命令下载并验证 SHA-256，生成带 `pending-validation` 标记的候选清单和包含旧版本、新版本、URL、哈希及本地包路径的 `update-record.json`。已有可信下载包时可增加 `-PackageFile <路径>`，更新器会复制到候选目录后按同一哈希校验。
 
-随其他包捆绑的组件不单独下载：
+随其他包捆绑的组件不单独下载。GCC 更新必须增加 `-IncludeBundled`，更新器会从已校验父包的 `mingw64/version_info.txt` 提取并证明 GDB、Make 和 MinGW-w64 的真实版本，再把这些条目与父包放入同一候选：
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass `
   -File .\tools\update-component.ps1 `
-  -Name gdb -Version 18.1 `
-  -OfficialSource https://sourceware.org/gdb/download/ `
-  -BundledBy gcc
+  -Name gcc `
+  -Version 99.0.0 `
+  -OfficialSource https://gcc.gnu.org/releases.html `
+  -PackageSource <WinLibs 官方归档 URL> `
+  -PackageSha256 <归档 SHA-256> `
+  -IncludeBundled
 ```
 
-Qt、GCC 源码包或其他归档同样通过非捆绑形式更新，必须提供实际官方归档 URL 和 SHA-256，不能用仓库元数据的 SHA-1 代替内容哈希。
+单独修改捆绑组件的版本会被拒绝。`-BundledBy` 只允许修正既有捆绑关系和元数据，不能伪造新版本。Qt 或其他源码归档通过非捆绑形式更新，必须提供实际官方归档 URL 和 SHA-256，不能用仓库元数据的 SHA-1 代替内容哈希。
 
 候选清单必须先在隔离环境验证：
 
@@ -181,4 +184,4 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass `
   -CandidateManifest out\component-updates\<candidate>\components.lock.json
 ```
 
-提升操作只接受带 `pending-validation` 标记的组件，拒绝改动其他组件和缺少已验证 SHA-256 的候选条目，并以原子替换更新 `config/components.lock.json`。发现新版后仍按 `AGENTS.md` 完成迁移、测试和发布说明。
+提升操作只接受带 `pending-validation` 标记的组件，重新校验候选包哈希和父包版本证据，拒绝改动其他组件和缺少证据的条目，并以原子替换更新 `config/components.lock.json`。发现新版后仍按 `AGENTS.md` 完成迁移、测试和发布说明。

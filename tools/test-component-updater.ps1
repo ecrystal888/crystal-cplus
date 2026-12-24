@@ -1,6 +1,8 @@
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 Set-StrictMode -Version Latest
+Add-Type -AssemblyName System.IO.Compression
+Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 $repositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $updater = Join-Path $PSScriptRoot 'update-component.ps1'
@@ -26,6 +28,45 @@ function Invoke-Updater([string[]]$Arguments, [switch]$SuppressError) {
             Out-Host
     }
     return $LASTEXITCODE
+}
+
+function New-VersionEvidencePackage([string]$Path) {
+    $stream = [IO.File]::Open(
+        $Path,
+        [IO.FileMode]::CreateNew,
+        [IO.FileAccess]::ReadWrite,
+        [IO.FileShare]::None)
+    try {
+        $zip = [IO.Compression.ZipArchive]::new(
+            $stream,
+            [IO.Compression.ZipArchiveMode]::Create,
+            $false)
+        try {
+            $entry = $zip.CreateEntry('mingw64/version_info.txt')
+            $writer = New-Object IO.StreamWriter(
+                $entry.Open(),
+                (New-Object Text.UTF8Encoding($false)))
+            try {
+                $lines = @(
+                    'winlibs synthetic package',
+                    '- GCC 99.0.0',
+                    '- MinGW-w64 15.0.0 (linked with ucrt)',
+                    '- GDB 19.1',
+                    '- GNU Make 4.5'
+                )
+                $writer.Write(($lines -join [Environment]::NewLine))
+            }
+            finally {
+                $writer.Dispose()
+            }
+        }
+        finally {
+            $zip.Dispose()
+        }
+    }
+    finally {
+        $stream.Dispose()
+    }
 }
 
 try {
@@ -96,6 +137,63 @@ try {
     )
     if ((Invoke-Updater $mismatchArguments -SuppressError) -eq 0) {
         throw 'SHA-256 mismatch was accepted'
+    }
+
+    $unsupportedBundleArguments = @(
+        '-Name', 'gdb',
+        '-Version', '99.0',
+        '-OfficialSource', 'https://sourceware.org/gdb/download/',
+        '-BundledBy', 'gcc',
+        '-OutputRoot', (Join-Path $testRoot 'unsupported-bundle')
+    )
+    if ((Invoke-Updater $unsupportedBundleArguments -SuppressError) -eq 0) {
+        throw 'A bundled component version was accepted without parent evidence'
+    }
+
+    $bundlePackage = Join-Path $testRoot 'winlibs-99.0.0.zip'
+    New-VersionEvidencePackage $bundlePackage
+    $bundleHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $bundlePackage).Hash.ToLowerInvariant()
+    $bundleRoot = Join-Path $testRoot 'bundle-candidate'
+    $bundleArguments = @(
+        '-Name', 'gcc',
+        '-Version', '99.0.0',
+        '-OfficialSource', 'https://gcc.gnu.org/releases.html',
+        '-PackageSource', 'https://example.test/winlibs-99.0.0.zip',
+        '-PackageSha256', $bundleHash,
+        '-PackageFile', $bundlePackage,
+        '-IncludeBundled',
+        '-OutputRoot', $bundleRoot
+    )
+    if ((Invoke-Updater $bundleArguments) -ne 0) {
+        throw 'Verified parent package candidate preparation failed'
+    }
+    $bundleManifest = @(
+        Get-ChildItem -LiteralPath $bundleRoot -Recurse -Filter 'components.lock.json'
+    ) | Select-Object -First 1
+    $bundleData = Get-Content -Raw -Encoding UTF8 -LiteralPath $bundleManifest.FullName |
+        ConvertFrom-Json
+    $expectedBundled = @{
+        'mingw-w64' = '15.0.0'
+        'gdb' = '19.1'
+        'make' = '4.5'
+    }
+    foreach ($entry in $expectedBundled.GetEnumerator()) {
+        $bundled = @($bundleData.components | Where-Object name -eq $entry.Key) |
+            Select-Object -First 1
+        if ([string]$bundled.version -ne $entry.Value -or
+            [string]$bundled.updateStatus -ne 'pending-validation') {
+            throw "Bundled version was not extracted from package evidence: $($entry.Key)"
+        }
+    }
+    $bundleActiveCopy = Join-Path $testRoot 'bundle-active.json'
+    Copy-Item -LiteralPath $manifest -Destination $bundleActiveCopy
+    $bundlePromoteArguments = @(
+        '-Promote',
+        '-CandidateManifest', $bundleManifest.FullName,
+        '-Manifest', $bundleActiveCopy
+    )
+    if ((Invoke-Updater $bundlePromoteArguments) -ne 0) {
+        throw 'Verified parent package promotion failed'
     }
 }
 finally {

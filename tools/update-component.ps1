@@ -21,6 +21,9 @@ param(
     [Parameter(Mandatory = $false, ParameterSetName = 'Prepare')]
     [string]$BundledBy,
 
+    [Parameter(Mandatory = $false, ParameterSetName = 'Prepare')]
+    [switch]$IncludeBundled,
+
     [Parameter(Mandatory = $true, ParameterSetName = 'Promote')]
     [switch]$Promote,
 
@@ -86,6 +89,45 @@ function Read-Manifest([string]$Path) {
     }
 }
 
+function Get-BundledVersionsFromPackage(
+    [string]$PackagePath,
+    [string]$WorkingRoot) {
+    $tar = Get-Command tar.exe -ErrorAction SilentlyContinue
+    if (-not $tar) {
+        throw 'tar.exe is required to inspect bundled component versions'
+    }
+    $evidenceRoot = Join-Path $WorkingRoot (
+        'package-evidence-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $evidenceRoot | Out-Null
+    & $tar.Source -xf $PackagePath -C $evidenceRoot 'mingw64/version_info.txt'
+    if ($LASTEXITCODE -ne 0) {
+        throw 'Verified package does not contain mingw64/version_info.txt'
+    }
+    $infoPath = Join-Path $evidenceRoot 'mingw64/version_info.txt'
+    if (-not (Test-Path -LiteralPath $infoPath -PathType Leaf)) {
+        throw 'Verified package version evidence file is missing'
+    }
+    $text = Get-Content -Raw -Encoding UTF8 -LiteralPath $infoPath
+    $patterns = [ordered]@{
+        'gcc' = '- GCC\s+([0-9]+(?:\.[0-9]+)+)'
+        'mingw-w64' = '- MinGW-w64\s+([0-9]+(?:\.[0-9]+)+)'
+        'gdb' = '- GDB\s+([0-9]+(?:\.[0-9]+)+)'
+        'make' = '- GNU Make\s+([0-9]+(?:\.[0-9]+)+)'
+    }
+    $versions = [ordered]@{}
+    foreach ($name in $patterns.Keys) {
+        $match = [regex]::Match($text, $patterns[$name])
+        if (-not $match.Success) {
+            throw "Verified package does not identify bundled component: $name"
+        }
+        $versions[$name] = $match.Groups[1].Value
+    }
+    return [pscustomobject]@{
+        Root = $evidenceRoot
+        Versions = $versions
+    }
+}
+
 function Get-GitValue([string[]]$Arguments) {
     $git = Get-Command git.exe -ErrorAction SilentlyContinue
     if (-not $git) {
@@ -114,9 +156,26 @@ if ($PSCmdlet.ParameterSetName -eq 'Prepare') {
     if (-not $component) {
         throw "Component is not present in the manifest: $Name"
     }
+    $oldVersion = [string]$component.version
+    $currentlyBundled = $component.PSObject.Properties.Name -contains 'bundledBy'
     if ($component.PSObject.Properties.Name -contains 'bundledBy' -and
         [string]::IsNullOrWhiteSpace($BundledBy)) {
         $BundledBy = [string]$component.bundledBy
+    }
+    if ($currentlyBundled) {
+        if ([string]$component.bundledBy -ne $BundledBy) {
+            throw 'A bundled component cannot be reassigned to a different parent'
+        }
+        if ($Version -ne $oldVersion) {
+            throw 'Bundled component versions must be updated from a verified parent package'
+        }
+    }
+    $bundledChildren = @($manifestData.components | Where-Object {
+        $_.PSObject.Properties.Name -contains 'bundledBy' -and
+        [string]$_.bundledBy -eq $Name
+    })
+    if ($bundledChildren.Count -gt 0 -and -not $IncludeBundled) {
+        throw "Updating $Name requires -IncludeBundled to validate and update bundled components"
     }
 
     $stamp = [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssZ')
@@ -125,8 +184,8 @@ if ($PSCmdlet.ParameterSetName -eq 'Prepare') {
     New-Item -ItemType Directory -Force -Path $candidateDirectory | Out-Null
     $candidatePath = Join-Path $candidateDirectory 'components.lock.json'
 
-    $oldVersion = [string]$component.version
     $packageRecord = $null
+    $verifiedBundledVersions = $null
     if (-not [string]::IsNullOrWhiteSpace($BundledBy)) {
         if ($BundledBy -notmatch '^[a-z0-9][a-z0-9-]*$') {
             throw "BundledBy is invalid: $BundledBy"
@@ -188,6 +247,21 @@ if ($PSCmdlet.ParameterSetName -eq 'Prepare') {
             Remove-Item -LiteralPath $candidatePackage -Force
             throw "SHA-256 mismatch for $packageName. Expected $expectedHash, got $actualHash"
         }
+        if ($IncludeBundled) {
+            if ($bundledChildren.Count -eq 0) {
+                throw "Component has no bundled children to validate: $Name"
+            }
+            $verifiedBundledVersions = Get-BundledVersionsFromPackage $candidatePackage $candidateDirectory
+            if ($Name -eq 'gcc' -and
+                [string]$verifiedBundledVersions.Versions['gcc'] -ne $Version) {
+                throw 'Requested GCC version does not match the verified package version evidence'
+            }
+            foreach ($child in $bundledChildren) {
+                if (-not $verifiedBundledVersions.Versions.Contains([string]$child.name)) {
+                    throw "Verified package has no supported version evidence for $($child.name)"
+                }
+            }
+        }
 
         $component | Add-Member -NotePropertyName packageSource -NotePropertyValue $PackageSource -Force
         $component | Add-Member -NotePropertyName package -NotePropertyValue $packageName -Force
@@ -212,6 +286,14 @@ if ($PSCmdlet.ParameterSetName -eq 'Prepare') {
     $component | Add-Member -NotePropertyName officialSource -NotePropertyValue $OfficialSource -Force
     $component | Add-Member -NotePropertyName updateStatus -NotePropertyValue 'pending-validation' -Force
     $component | Add-Member -NotePropertyName candidatePreparedAt -NotePropertyValue $preparedAt -Force
+    if ($null -ne $verifiedBundledVersions) {
+        foreach ($child in $bundledChildren) {
+            $child | Add-Member -NotePropertyName version -NotePropertyValue (
+                [string]$verifiedBundledVersions.Versions[[string]$child.name]) -Force
+            $child | Add-Member -NotePropertyName updateStatus -NotePropertyValue 'pending-validation' -Force
+            $child | Add-Member -NotePropertyName candidatePreparedAt -NotePropertyValue $preparedAt -Force
+        }
+    }
     Write-Manifest $candidatePath $manifestData
 
     $record = [ordered]@{
@@ -223,6 +305,11 @@ if ($PSCmdlet.ParameterSetName -eq 'Prepare') {
         officialSource = $OfficialSource
         bundledBy = if ($BundledBy) { $BundledBy } else { $null }
         package = $packageRecord
+        bundledVersions = if ($null -ne $verifiedBundledVersions) {
+            $verifiedBundledVersions.Versions
+        } else {
+            $null
+        }
         candidateManifest = $candidatePath
         requiredValidation = @(
             'Bootstrap a new isolated environment from candidateManifest',
@@ -254,8 +341,50 @@ if (@($candidate.Data.components).Count -ne @($active.Data.components).Count) {
 }
 $pendingNames = @($pending | ForEach-Object { [string]$_.name })
 $candidateDirectory = Split-Path -Parent $candidate.Path
+$verifiedPromotionVersions = @{}
 foreach ($component in $candidate.Data.components) {
     if ($pendingNames -contains [string]$component.name) {
+        if ($component.PSObject.Properties.Name -contains 'bundledBy') {
+            $activeBundle = @($active.Data.components |
+                Where-Object name -eq $component.name) | Select-Object -First 1
+            if ([string]$component.version -ne [string]$activeBundle.version) {
+                $parentName = [string]$component.bundledBy
+                if ($pendingNames -notcontains $parentName) {
+                    throw "Bundled version change requires its parent in the same candidate: $parentName"
+                }
+                if (-not $verifiedPromotionVersions.ContainsKey($parentName)) {
+                    $parent = @($candidate.Data.components |
+                        Where-Object name -eq $parentName) | Select-Object -First 1
+                    if (-not ($parent.PSObject.Properties.Name -contains 'sha256') -or
+                        [string]$parent.sha256 -notmatch '^[0-9a-f]{64}$' -or
+                        [string]$parent.package -notmatch '^[A-Za-z0-9][A-Za-z0-9._+-]*$') {
+                        throw "Verified parent package metadata is incomplete: $parentName"
+                    }
+                    $parentPackage = Join-Path (
+                        Join-Path $candidateDirectory 'downloads') ([string]$parent.package)
+                    if (-not (Test-Path -LiteralPath $parentPackage -PathType Leaf) -or
+                        (Get-Sha256Hex $parentPackage) -ne ([string]$parent.sha256).ToLowerInvariant()) {
+                        throw "Verified parent package is missing or changed: $parentName"
+                    }
+                    $evidence = Get-BundledVersionsFromPackage $parentPackage $candidateDirectory
+                    try {
+                        $versions = @{}
+                        foreach ($entry in $evidence.Versions.GetEnumerator()) {
+                            $versions[[string]$entry.Key] = [string]$entry.Value
+                        }
+                        $verifiedPromotionVersions[$parentName] = $versions
+                    }
+                    finally {
+                        Remove-Item -LiteralPath $evidence.Root -Recurse -Force
+                    }
+                }
+                $actualVersions = $verifiedPromotionVersions[$parentName]
+                if (-not $actualVersions.ContainsKey([string]$component.name) -or
+                    $actualVersions[[string]$component.name] -ne [string]$component.version) {
+                    throw "Bundled component version lacks verified parent-package evidence: $($component.name)"
+                }
+            }
+        }
         if (-not ($component.PSObject.Properties.Name -contains 'bundledBy') -and
             (-not ($component.PSObject.Properties.Name -contains 'sha256') -or
              [string]$component.sha256 -notmatch '^[0-9a-f]{64}$')) {
