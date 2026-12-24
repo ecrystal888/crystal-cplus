@@ -3,6 +3,7 @@
 #include "crystal/ide/compiler.hpp"
 #include "crystal/ide/project.hpp"
 #include "crystal/ide/toolchain.hpp"
+#include "../src/workbench/project_json.hpp"
 
 #include <chrono>
 #include <atomic>
@@ -319,12 +320,43 @@ RP_TEST("project") {
     });
     RP_REQUIRE(conditional_run_before.started);
     RP_REQUIRE_EQ(conditional_run_before.standard_output, std::string("0"));
+    const std::filesystem::path conditional_source_directory =
+        projects / "conditional/src";
     {
         std::ofstream output(
             projects / "conditional/src/optional_feature.hpp",
             std::ios::binary | std::ios::trunc);
         output << "#pragma once\n#define OPTIONAL_VALUE 7\n";
     }
+    const std::filesystem::path path_index =
+        projects / "conditional/.crystal-build/path-index.json";
+    crystal::ide::detail::Json index_document;
+    std::string index_error;
+    RP_REQUIRE(crystal::ide::detail::read_json_file(
+        path_index,
+        std::uintmax_t{8U} * 1024U * 1024U,
+        crystal::ide::detail::json_depth_limit,
+        index_document,
+        index_error));
+    bool updated_index_timestamp = false;
+    for (auto& directory : index_document.at("directories")) {
+        if (directory.at("path").get<std::string>() == "src") {
+            std::error_code timestamp_error;
+            const auto timestamp =
+                std::filesystem::last_write_time(conditional_source_directory, timestamp_error);
+            RP_REQUIRE(!timestamp_error);
+            directory["timestamp"] =
+                static_cast<long long>(timestamp.time_since_epoch().count());
+            updated_index_timestamp = true;
+            break;
+        }
+    }
+    RP_REQUIRE(updated_index_timestamp);
+    RP_REQUIRE(crystal::ide::detail::write_json_atomic(
+        path_index,
+        index_document,
+        index_error,
+        std::uintmax_t{8U} * 1024U * 1024U));
     const auto conditional_second = ProjectBuildService::build(request);
     RP_REQUIRE(conditional_second.success);
     RP_REQUIRE_EQ(conditional_second.targets[0].rebuilt_units.size(), std::size_t{2});

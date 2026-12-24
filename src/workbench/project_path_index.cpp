@@ -300,28 +300,12 @@ Result<DependencyPathSnapshot> snapshot_dependency_paths(
             continue;
         }
         const std::filesystem::path path = directory_path(project.root, key);
-        std::error_code filesystem_error;
-        const auto timestamp = std::filesystem::last_write_time(path, filesystem_error);
-        if (filesystem_error) {
-            return std::unexpected(Error{
-                ErrorCode::io_error,
-                "cannot inspect project directory: " + filesystem_error.message(),
-            });
-        }
-        const long long timestamp_value =
-            static_cast<long long>(timestamp.time_since_epoch().count());
-        auto previous_it = previous.find(key);
         IndexedDirectory record;
-        if (index_loaded && previous_it != previous.end()
-            && previous_it->second.timestamp == timestamp_value) {
-            record = previous_it->second;
-        } else {
-            auto scanned = scan_directory(path);
-            if (!scanned) {
-                return std::unexpected(scanned.error());
-            }
-            record = std::move(*scanned);
+        auto scanned = scan_directory(path);
+        if (!scanned) {
+            return std::unexpected(scanned.error());
         }
+        record = std::move(*scanned);
         for (const IndexedEntry& entry : record.entries) {
             if (entry.kind == 'd') {
                 pending.push_back(child_key(key, entry.name));

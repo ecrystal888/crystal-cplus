@@ -1,5 +1,6 @@
 param(
-    [string]$Manifest = (Join-Path $PSScriptRoot '..\config\components.lock.json')
+    [string]$Manifest = (Join-Path $PSScriptRoot '..\config\components.lock.json'),
+    [switch]$Json
 )
 
 $ErrorActionPreference = 'Stop'
@@ -19,6 +20,7 @@ function Normalize-GitForWindows([string]$Tag) {
 }
 
 $componentData = Get-Content -Raw -Encoding UTF8 -LiteralPath $Manifest | ConvertFrom-Json
+$checkedAt = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')
 $latest = @{}
 
 $gccPage = (Invoke-WebRequest -UseBasicParsing -Uri 'https://gcc.gnu.org/releases.html').Content
@@ -84,10 +86,33 @@ $rows = foreach ($component in $componentData.components) {
         Current = $current
         Latest = $available
         Status = if ($upToDate) { 'current' } else { 'OUTDATED' }
+        Source = if ($component.PSObject.Properties.Name -contains 'packageSource') {
+            [string]$component.packageSource
+        } else {
+            [string]$component.officialSource
+        }
+        CheckedAt = $checkedAt
     }
 }
 
-$rows | Format-Table -AutoSize
+if ($Json) {
+    [ordered]@{
+        checkedAt = $checkedAt
+        policy = [string]$componentData.policy
+        components = @($rows | ForEach-Object {
+            [ordered]@{
+                name = $_.Component
+                current = $_.Current
+                latest = $_.Latest
+                status = $_.Status
+                source = $_.Source
+                checkedAt = $_.CheckedAt
+            }
+        })
+    } | ConvertTo-Json -Depth 8
+} else {
+    $rows | Format-Table -AutoSize
+}
 if ($rows.Status -contains 'OUTDATED') {
     exit 1
 }

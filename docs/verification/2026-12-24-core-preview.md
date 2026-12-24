@@ -20,16 +20,18 @@ cmake --build --preset windows-x64-debug
 ctest --test-dir build\windows-x64-debug -j 2 --output-on-failure
 ```
 
-结果：14/14 通过，50.34 秒。
+结果：15/15 通过，57.78 秒。
 
 ```text
 cmake --build --preset windows-x64-release
 ctest --test-dir build\windows-x64-release -j 2 --output-on-failure
 ```
 
-结果：14/14 通过，50.91 秒。
+结果：15/15 通过，48.50 秒。
 
 定向回归覆盖：中文 `TEMP/TMP` 下编译与链接、交互管道 2 MiB stdin 背压、环境覆盖、并发停止、独立 stdin、源码搜索目录、DLL/资源 sidecar、超时终止、输出预算、会话裁剪、非法 MI 输入和 GDB Unicode 源身份。
+
+组件更新回归离线覆盖候选准备、包哈希、候选清单、提升、未标记字段保护和错误哈希拒绝。项目增量回归会主动构造“旧索引时间戳等于当前目录时间戳但缺少新增头文件”的状态，Debug/Release 均确认重新编译和运行新值。
 
 包验证执行了连续两次 CPack、ZIP 哈希比较和 `verify-release-package.ps1`；脚本验证许可证与 SBOM 所需文件、归档路径、文件大小/哈希、包校验和及 EXE `--version`。
 
@@ -38,6 +40,7 @@ ctest --test-dir build\windows-x64-release -j 2 --output-on-failure
 这是 Core technical preview，不是完整桌面 IDE：
 
 - 仓库没有 Qt GUI，也没有从 CLI/GUI 到 `DebugPort` 的生产入口；
+- 组件只提供自动检查和显式手动更新，不提供默认后台自动更新；
 - Qt 不进入此包，正式 Qt 集成仍需记录官方源码包 SHA-256；
 - 最终公开包仍需确认锁定 MinGW-w64 的完整运行库通知、配置生产签名并完成远端 Windows CI；
 - 完整 IDE 的 `CR-IDE-001` 和 GUI 接线后的 `CR-DBG-001` 仍由独立纵向切片验收。

@@ -22,6 +22,7 @@ Crystal C++ IDE 是依据现有审查报告、PRD 和开发规则建立的 Windo
 - `crystal_debug_contracts`/`DebugPort` 与 `crystal_debug` GDB/MI 适配器已覆盖断点、栈帧、变量、求值、继续、单步、停止和事件轮询（ADR-0013/0014）；
 - `crystal_platform::InteractiveProcess` 提供长生命周期 stdin/stdout/stderr、非阻塞读取、退出码和进程树清理（ADR-0014）；
 - 规范化 Windows 路径、SourceMap、显式句柄白名单、Job Object 进程树清理和确定性/可复现 Release。
+- 只读组件最新版检查，以及覆盖全部清单组件的手动候选更新、SHA-256 校验、隔离验证和显式清单提升入口。
 
 这是核心命令行技术预览，尚不包含 GUI、生产调试入口、公开发行签名和自研 C++ 编译器前端。GDB/MI 适配器目前由自动化测试直接验证，尚未接入用户工作流。
 

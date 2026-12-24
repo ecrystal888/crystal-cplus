@@ -332,6 +332,7 @@ if(BUILD_TESTING)
     )
     target_include_directories(workbench-tests PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src/debug
+        ${CMAKE_CURRENT_SOURCE_DIR}/third_party/nlohmann/single_include
     )
     if(WIN32)
         add_dependencies(workbench-tests handle-inheritance-probe)
@@ -373,6 +374,14 @@ if(BUILD_TESTING)
                     -CompilerPath ${CMAKE_CXX_COMPILER}
             )
             set_tests_properties(gdb_sourcemap PROPERTIES TIMEOUT 120)
+            add_test(
+                NAME component_update
+                COMMAND ${CRYSTAL_POWERSHELL_EXECUTABLE}
+                    -NoProfile
+                    -ExecutionPolicy Bypass
+                    -File ${CMAKE_SOURCE_DIR}/tools/test-component-updater.ps1
+            )
+            set_tests_properties(component_update PROPERTIES TIMEOUT 60)
         endif()
     endif()
 endif()

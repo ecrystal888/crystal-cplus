@@ -129,4 +129,56 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass `
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\check-components.ps1
 ```
 
-检查脚本只读取官方发布信息并展示当前/最新状态，不自动修改环境或清单。发现新版后按 `AGENTS.md` 进行升级、迁移、测试和清单更新。
+检查脚本只读取官方发布信息并展示当前/最新、来源和检查时间，不自动修改环境或清单。`-Json` 输出可供自动化系统消费：
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass `
+  -File .\tools\check-components.ps1 -Json
+```
+
+## 手动组件更新
+
+项目不启动后台自动下载，也不让默认构建自动覆盖工具环境。所有清单组件使用同一个显式更新入口；实际更新先进入 `out/component-updates/`，当前环境和活动清单保持不变。
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass `
+  -File .\tools\update-component.ps1 `
+  -Name cmake `
+  -Version 4.5.2 `
+  -OfficialSource https://github.com/Kitware/CMake/releases/tag/v4.5.2 `
+  -PackageSource https://cmake.org/files/v4.5/cmake-4.5.2-windows-x86_64.zip `
+  -PackageSha256 146cb18047db605762c0ac1297fc52236d6d03ac0b866a40bbd680534d96d01d
+```
+
+命令下载并验证 SHA-256，生成带 `pending-validation` 标记的候选清单和包含旧版本、新版本、URL、哈希及本地包路径的 `update-record.json`。已有可信下载包时可增加 `-PackageFile <路径>`，更新器会复制到候选目录后按同一哈希校验。
+
+随其他包捆绑的组件不单独下载：
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass `
+  -File .\tools\update-component.ps1 `
+  -Name gdb -Version 18.1 `
+  -OfficialSource https://sourceware.org/gdb/download/ `
+  -BundledBy gcc
+```
+
+Qt、GCC 源码包或其他归档同样通过非捆绑形式更新，必须提供实际官方归档 URL 和 SHA-256，不能用仓库元数据的 SHA-1 代替内容哈希。
+
+候选清单必须先在隔离环境验证：
+
+```powershell
+.\tools\bootstrap-environment.ps1 `
+  -Manifest out\component-updates\<candidate>\components.lock.json `
+  -InstallRoot O:\environment\candidate-<version>
+```
+
+将新环境的 `CRYSTAL_MINGW_ROOT`、`CRYSTAL_CMAKE_ROOT` 和 `CRYSTAL_NINJA_ROOT` 指向该隔离目录，运行 Debug/Release 全量 CTest 和相关验收。全部通过后才提升清单：
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass `
+  -File .\tools\update-component.ps1 `
+  -Promote `
+  -CandidateManifest out\component-updates\<candidate>\components.lock.json
+```
+
+提升操作只接受带 `pending-validation` 标记的组件，拒绝改动其他组件和缺少已验证 SHA-256 的候选条目，并以原子替换更新 `config/components.lock.json`。发现新版后仍按 `AGENTS.md` 完成迁移、测试和发布说明。
